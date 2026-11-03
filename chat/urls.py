@@ -5,6 +5,8 @@ from . import views
 urlpatterns = [
     path("", views.home, name="home"),
 
+    path("room/<int:room_id>/", views.room_view, name="room"),
+    
     path("register/", views.register_view, name="register"),
 
     path(
