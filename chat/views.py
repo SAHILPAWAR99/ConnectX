@@ -3,7 +3,7 @@ from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
 from .forms import RegisterForm
-from .models import ChatRoom
+from .models import ChatRoom, Message
 
 
 def register_view(request):
@@ -37,6 +37,11 @@ def room_view(request, room_id):
         participants=request.user
     )
 
+    messages = room.messages.select_related(
+        "sender"
+    ).order_by("timestamp")
+
     return render(request, "chat/room.html", {
-        "room": room
+        "room": room,
+        "messages": messages
     })
