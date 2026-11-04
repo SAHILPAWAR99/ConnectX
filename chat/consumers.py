@@ -1,10 +1,8 @@
 
-import json
-
 from channels.generic.websocket import JsonWebsocketConsumer
 from asgiref.sync import async_to_sync
 
-from .models import ChatRoom
+from .models import ChatRoom, Message
 
 
 class ChatConsumer(JsonWebsocketConsumer):
@@ -49,12 +47,22 @@ class ChatConsumer(JsonWebsocketConsumer):
         if not message or len(message) > 2000:
             return
 
+        # Save message in the database
+        saved_message = Message.objects.create(
+            room_id=self.room_id,
+            sender=self.scope["user"],
+            content=message
+        )
+
+        # Broadcast the saved message to everyone in the room
         async_to_sync(self.channel_layer.group_send)(
             self.room_group_name,
             {
                 "type": "chat.message",
-                "message": message,
-                "username": self.scope["user"].username,
+                "message": saved_message.content,
+                "username": saved_message.sender.username,
+                "timestamp": saved_message.timestamp.isoformat(),
+                "message_id": saved_message.id,
             }
         )
 
@@ -62,4 +70,6 @@ class ChatConsumer(JsonWebsocketConsumer):
         self.send_json({
             "message": event["message"],
             "username": event["username"],
+            "timestamp": event["timestamp"],
+            "message_id": event["message_id"],
         })
