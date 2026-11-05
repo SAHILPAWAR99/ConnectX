@@ -2,6 +2,7 @@
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
+
 from .forms import RegisterForm
 from .models import ChatRoom, Message
 
@@ -26,7 +27,15 @@ def register_view(request):
 
 @login_required
 def home(request):
-    return render(request, "chat/home.html")
+
+    rooms = ChatRoom.objects.filter(
+        participants=request.user
+    ).order_by("-created_at")
+
+    return render(request, "chat/home.html", {
+        "rooms": rooms
+    })
+
 
 @login_required
 def room_view(request, room_id):

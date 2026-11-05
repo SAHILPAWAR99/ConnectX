@@ -1,20 +1,276 @@
+
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
     <title>ConnectX | Dashboard</title>
+
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            min-height: 100vh;
+            background: #0b1120;
+            color: #e5e7eb;
+            font-family: Arial, sans-serif;
+        }
+
+        .app {
+            display: flex;
+            min-height: 100vh;
+        }
+
+        .sidebar {
+            width: 300px;
+            background: #111827;
+            border-right: 1px solid #263244;
+            padding: 28px 20px;
+        }
+
+        .logo {
+            font-size: 27px;
+            font-weight: bold;
+            color: #60a5fa;
+            margin-bottom: 12px;
+        }
+
+        .tagline {
+            color: #94a3b8;
+            font-size: 13px;
+            margin-bottom: 35px;
+        }
+
+        .section-title {
+            color: #94a3b8;
+            font-size: 12px;
+            text-transform: uppercase;
+            letter-spacing: 1.5px;
+            margin-bottom: 15px;
+        }
+
+        .room-list {
+            display: flex;
+            flex-direction: column;
+            gap: 9px;
+        }
+
+        .room-link {
+            display: block;
+            padding: 15px;
+            color: #e5e7eb;
+            background: #1e293b;
+            border: 1px solid transparent;
+            border-radius: 10px;
+            text-decoration: none;
+            transition: 0.2s;
+        }
+
+        .room-link:hover {
+            background: #26364d;
+            border-color: #3b82f6;
+        }
+
+        .room-name {
+            font-weight: bold;
+            margin-bottom: 5px;
+        }
+
+        .room-subtitle {
+            font-size: 12px;
+            color: #94a3b8;
+        }
+
+        .empty-rooms {
+            color: #94a3b8;
+            font-size: 13px;
+            line-height: 1.6;
+        }
+
+        .main {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .topbar {
+            height: 75px;
+            padding: 0 35px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            border-bottom: 1px solid #263244;
+            background: #111827;
+        }
+
+        .welcome {
+            font-size: 15px;
+            color: #cbd5e1;
+        }
+
+        .username {
+            color: #60a5fa;
+            font-weight: bold;
+        }
+
+        .logout-button {
+            background: #1e293b;
+            border: 1px solid #334155;
+            color: #e5e7eb;
+            padding: 10px 17px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 13px;
+        }
+
+        .logout-button:hover {
+            background: #334155;
+        }
+
+        .content {
+            flex: 1;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 40px;
+            text-align: center;
+        }
+
+        .welcome-card {
+            max-width: 500px;
+        }
+
+        .welcome-icon {
+            font-size: 55px;
+            margin-bottom: 20px;
+        }
+
+        .welcome-card h1 {
+            font-size: 34px;
+            margin-bottom: 14px;
+        }
+
+        .welcome-card p {
+            color: #94a3b8;
+            line-height: 1.7;
+            font-size: 15px;
+        }
+
+        .highlight {
+            color: #60a5fa;
+        }
+
+        @media (max-width: 650px) {
+            .app {
+                flex-direction: column;
+            }
+
+            .sidebar {
+                width: 100%;
+                border-right: none;
+                border-bottom: 1px solid #263244;
+            }
+
+            .topbar {
+                padding: 0 18px;
+            }
+
+            .content {
+                padding: 30px 18px;
+            }
+
+            .welcome-card h1 {
+                font-size: 27px;
+            }
+        }
+    </style>
 </head>
+
 <body>
 
-    <h1>Welcome to ConnectX!</h1>
+<div class="app">
 
-    <h2>Hello, {{ request.user.username }}</h2>
+    <aside class="sidebar">
 
-    <p>You are successfully logged in.</p>
+        <div class="logo">ConnectX.</div>
 
-    <form method="POST" action="{% url 'logout' %}">
-        {% csrf_token %}
-        <button type="submit">Logout</button>
-    </form>
+        <p class="tagline">
+            Conversations that connect.
+        </p>
+
+        <h3 class="section-title">Your conversations</h3>
+
+        <div class="room-list">
+
+            {% for room in rooms %}
+
+                <a class="room-link" href="{% url 'room' room.id %}">
+
+                    <div class="room-name">
+                        {{ room.name|default:"Chat Room" }}
+                    </div>
+
+                    <div class="room-subtitle">
+                        Room #{{ room.id }}
+                    </div>
+
+                </a>
+
+            {% empty %}
+
+                <p class="empty-rooms">
+                    No conversations yet. Ask an administrator to add you to a chat room.
+                </p>
+
+            {% endfor %}
+
+        </div>
+
+    </aside>
+
+    <main class="main">
+
+        <header class="topbar">
+
+            <div class="welcome">
+                Welcome back,
+                <span class="username">{{ request.user.username }}</span>
+            </div>
+
+            <form method="POST" action="{% url 'logout' %}">
+                {% csrf_token %}
+                <button class="logout-button" type="submit">
+                    Logout
+                </button>
+            </form>
+
+        </header>
+
+        <section class="content">
+
+            <div class="welcome-card">
+
+                <div class="welcome-icon">💬</div>
+
+                <h1>Welcome to <span class="highlight">ConnectX</span></h1>
+
+                <p>
+                    Your conversations, all in one place.
+                    Select a conversation from the sidebar to start chatting.
+                </p>
+
+            </div>
+
+        </section>
+
+    </main>
+
+</div>
 
 </body>
 </html>
