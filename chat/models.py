@@ -10,6 +10,7 @@ class UserProfile(models.Model):
     )
     bio = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+    last_seen = models.DateTimeField(null=True, blank=True)
 
     def __str__(self):
         return self.user.username

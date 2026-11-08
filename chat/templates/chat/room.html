@@ -28,27 +28,31 @@
             flex-direction: column;
         }
 
-        /* Chat header */
+        /* Header */
+
         .chat-header {
-            height: 78px;
+            min-height: 78px;
             background: #111827;
             border-bottom: 1px solid #263244;
             display: flex;
             align-items: center;
             justify-content: space-between;
-            padding: 0 30px;
+            padding: 12px 30px;
+            gap: 15px;
         }
 
         .header-left {
             display: flex;
             align-items: center;
             gap: 14px;
+            min-width: 0;
         }
 
         .back-link {
             color: #94a3b8;
             text-decoration: none;
             font-size: 14px;
+            white-space: nowrap;
         }
 
         .back-link:hover {
@@ -58,6 +62,7 @@
         .room-avatar {
             width: 42px;
             height: 42px;
+            min-width: 42px;
             border-radius: 12px;
             background: #2563eb;
             display: flex;
@@ -81,9 +86,55 @@
             color: #60a5fa;
             font-size: 20px;
             font-weight: bold;
+            white-space: nowrap;
+        }
+
+        /* Online presence */
+
+        .presence-list {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+            justify-content: flex-end;
+        }
+
+        .presence-user {
+            display: flex;
+            align-items: center;
+            gap: 7px;
+            font-size: 11px;
+            color: #94a3b8;
+        }
+
+        .presence-dot {
+            width: 8px;
+            height: 8px;
+            min-width: 8px;
+            border-radius: 50%;
+            background: #64748b;
+        }
+
+        .presence-dot.online {
+            background: #22c55e;
+            box-shadow: 0 0 7px #22c55e;
+        }
+
+        .presence-label {
+            display: block;
+            font-size: 10px;
+            color: #94a3b8;
+            margin-top: 3px;
+        }
+
+        .online-count {
+            color: #94a3b8;
+            font-size: 11px;
+            white-space: nowrap;
         }
 
         /* Message area */
+
         .messages-container {
             flex: 1;
             overflow-y: auto;
@@ -110,6 +161,7 @@
         }
 
         /* Message alignment */
+
         .message-row {
             display: flex;
             align-items: flex-end;
@@ -126,7 +178,8 @@
             align-self: flex-start;
         }
 
-        /* User avatars */
+        /* Avatars */
+
         .avatar {
             width: 34px;
             height: 34px;
@@ -168,6 +221,7 @@
         }
 
         /* Message bubbles */
+
         .message-bubble {
             padding: 12px 16px;
             border-radius: 15px;
@@ -195,7 +249,8 @@
             padding: 0 5px;
         }
 
-        /* Message composer */
+        /* Composer */
+
         .composer-area {
             padding: 18px 8%;
             background: #111827;
@@ -255,43 +310,36 @@
             text-align: right;
         }
 
-        .presence-list {
-            display: flex;
-            align-items: center;
-            gap: 12px;
-            flex-wrap: wrap;
-            justify-content: flex-end;
-        }
+        /* Mobile */
 
-        .presence-user {
-            display: flex;
-            align-items: center;
-            gap: 5px;
-            font-size: 11px;
-            color: #94a3b8;
-        }
-
-        .presence-dot {
-            width: 8px;
-            height: 8px;
-            border-radius: 50%;
-            background: #64748b;
-        }
-
-        .presence-dot.online {
-            background: #22c55e;
-            box-shadow: 0 0 7px #22c55e;
-        }
-
-        .online-count {
-            color: #94a3b8;
-            font-size: 11px;
-        }
-
-        /* Mobile responsive design */
         @media (max-width: 650px) {
             .chat-header {
-                padding: 0 15px;
+                padding: 12px 15px;
+                flex-wrap: wrap;
+            }
+
+            .header-left {
+                gap: 9px;
+            }
+
+            .room-avatar {
+                width: 36px;
+                height: 36px;
+                min-width: 36px;
+            }
+
+            .room-info h2 {
+                font-size: 14px;
+            }
+
+            .brand {
+                font-size: 16px;
+            }
+
+            .presence-list {
+                width: 100%;
+                justify-content: flex-start;
+                padding-left: 5px;
             }
 
             .messages-container {
@@ -306,10 +354,6 @@
                 max-width: 90%;
             }
 
-            .brand {
-                font-size: 16px;
-            }
-
             .send-button {
                 padding: 14px 16px;
             }
@@ -321,7 +365,8 @@
 
 <div class="chat-app">
 
-    <!-- Conversation header -->
+    <!-- Chat header -->
+
     <header class="chat-header">
 
         <div class="header-left">
@@ -339,30 +384,39 @@
 
         </div>
 
+        <!-- Participant presence -->
+
         <div class="presence-list" id="presence-list">
 
-    {% for participant in room.participants.all %}
-        <div class="presence-user"
-             data-presence-user="{{ participant.username }}">
+            {% for participant in room.participants.all %}
 
-            <span class="presence-dot"></span>
-            <span>{{ participant.username }}</span>
+                <div class="presence-user"
+                     data-presence-user="{{ participant.username }}">
+
+                    <span class="presence-dot"></span>
+
+                    <div>
+                        <span>{{ participant.username }}</span>
+                        <small class="presence-label">Checking...</small>
+                    </div>
+
+                </div>
+
+            {% endfor %}
+
+            <span class="online-count" id="online-count">
+                0 online
+            </span>
 
         </div>
-    {% endfor %}
-
-    <span class="online-count" id="online-count">
-        0 online
-    </span>
-
-</div>
 
         <div class="brand">ConnectX.</div>
 
     </header>
 
 
-    <!-- Previous messages from database -->
+    <!-- Previous messages -->
+
     <main
         id="messages"
         class="messages-container"
@@ -408,6 +462,7 @@
 
 
     <!-- Message composer -->
+
     <footer class="composer-area">
 
         <form id="chat-form" class="chat-form">
@@ -445,6 +500,7 @@
 <script>
 
     // WebSocket connection
+
     const roomId = "{{ room.id }}";
 
     const protocol =
@@ -461,60 +517,10 @@
     const status = document.getElementById("connection-status");
 
     const currentUser = messages.dataset.currentUser;
-    // Update a user's online/offline indicator
-function updatePresence(username, online) {
 
-    const users = document.querySelectorAll(
-        "[data-presence-user]"
-    );
-
-    users.forEach(function(userElement) {
-
-        if (userElement.dataset.presenceUser === username) {
-
-            const dot = userElement.querySelector(".presence-dot");
-
-            if (online) {
-                dot.classList.add("online");
-            } else {
-                dot.classList.remove("online");
-            }
-        }
-    });
-
-    updateOnlineCount();
-}
-
-
-// Update total online users
-function updateOnlineCount() {
-
-    const onlineUsers = document.querySelectorAll(
-        ".presence-dot.online"
-    );
-
-    document.getElementById("online-count").textContent =
-        onlineUsers.length + " online";
-}
-
-
-// Handle initial presence snapshot
-function applyPresenceSnapshot(onlineUsers) {
-
-    document.querySelectorAll("[data-presence-user]").forEach(
-        function(userElement) {
-
-            const username = userElement.dataset.presenceUser;
-
-            updatePresence(
-                username,
-                onlineUsers.includes(username)
-            );
-        }
-    );
-}
 
     // Format timestamps
+
     function formatTimestamp(timestamp) {
 
         if (!timestamp) {
@@ -526,6 +532,7 @@ function applyPresenceSnapshot(onlineUsers) {
 
 
     // Format historical timestamps
+
     document.querySelectorAll(".timestamp").forEach(function(element) {
 
         const timestamp = element.dataset.timestamp;
@@ -538,6 +545,7 @@ function applyPresenceSnapshot(onlineUsers) {
 
 
     // Remove empty-room message
+
     function removeEmptyMessage() {
 
         const emptyMessage =
@@ -550,7 +558,8 @@ function applyPresenceSnapshot(onlineUsers) {
     }
 
 
-    // Auto-scroll to latest message
+    // Scroll to latest message
+
     function scrollToLatest() {
 
         messages.scrollTop = messages.scrollHeight;
@@ -559,6 +568,7 @@ function applyPresenceSnapshot(onlineUsers) {
 
 
     // Display new messages safely
+
     function displayMessage(username, message, timestamp) {
 
         removeEmptyMessage();
@@ -614,11 +624,97 @@ function applyPresenceSnapshot(onlineUsers) {
     }
 
 
+    // Update online/offline presence
+
+    function updatePresence(username, online, lastSeen = null) {
+
+        const users = document.querySelectorAll(
+            "[data-presence-user]"
+        );
+
+        users.forEach(function(userElement) {
+
+            if (userElement.dataset.presenceUser !== username) {
+                return;
+            }
+
+            const dot = userElement.querySelector(".presence-dot");
+            const label = userElement.querySelector(".presence-label");
+
+            if (online) {
+
+                dot.classList.add("online");
+                label.textContent = "Online";
+
+            } else {
+
+                dot.classList.remove("online");
+
+                if (lastSeen) {
+
+                    const date = new Date(lastSeen);
+
+                    label.textContent =
+                        "Last seen " + date.toLocaleString();
+
+                } else {
+
+                    label.textContent = "Never active";
+
+                }
+            }
+
+        });
+
+        updateOnlineCount();
+
+    }
+
+
+    // Update online count
+
+    function updateOnlineCount() {
+
+        const onlineUsers = document.querySelectorAll(
+            ".presence-dot.online"
+        );
+
+        document.getElementById("online-count").textContent =
+            onlineUsers.length + " online";
+
+    }
+
+
+    // Apply initial presence snapshot
+
+    function applyPresenceSnapshot(onlineUsers, lastSeenData) {
+
+        document.querySelectorAll("[data-presence-user]").forEach(
+            function(userElement) {
+
+                const username = userElement.dataset.presenceUser;
+
+                const isOnline = onlineUsers.includes(username);
+
+                updatePresence(
+                    username,
+                    isOnline,
+                    lastSeenData[username]
+                );
+
+            }
+        );
+
+    }
+
+
     // Scroll when page loads
+
     window.addEventListener("load", scrollToLatest);
 
 
     // WebSocket connected
+
     chatSocket.onopen = function() {
 
         console.log("Connected to ConnectX!");
@@ -634,35 +730,56 @@ function applyPresenceSnapshot(onlineUsers) {
     };
 
 
-    // Receive real-time messages
+    // Receive messages and presence updates
+
     chatSocket.onmessage = function(event) {
 
-    const data = JSON.parse(event.data);
+        const data = JSON.parse(event.data);
 
-    if (data.type === "presence.snapshot") {
+        // Initial presence information
 
-        applyPresenceSnapshot(data.online_users);
-        return;
-    }
+        if (data.type === "presence.snapshot") {
 
-    if (data.type === "presence.update") {
+            applyPresenceSnapshot(
+                data.online_users,
+                data.last_seen
+            );
 
-        updatePresence(data.username, data.online);
-        return;
-    }
+            return;
+        }
 
-    if (data.type === "chat.message") {
 
-        displayMessage(
-            data.username,
-            data.message,
-            data.timestamp
-        );
-    }
-};
+        // Live online/offline update
+
+        if (data.type === "presence.update") {
+
+            updatePresence(
+                data.username,
+                data.online,
+                data.last_seen
+            );
+
+            return;
+        }
+
+
+        // Normal chat message
+
+        if (data.type === "chat.message") {
+
+            displayMessage(
+                data.username,
+                data.message,
+                data.timestamp
+            );
+
+        }
+
+    };
 
 
     // WebSocket disconnected
+
     chatSocket.onclose = function(event) {
 
         console.log("WebSocket disconnected:", event.code);
@@ -678,16 +795,19 @@ function applyPresenceSnapshot(onlineUsers) {
 
 
     // WebSocket error
+
     chatSocket.onerror = function(error) {
 
         console.error("WebSocket error:", error);
 
         status.textContent = "Connection error";
+        status.style.color = "#f87171";
 
     };
 
 
     // Send messages
+
     form.addEventListener("submit", function(event) {
 
         event.preventDefault();

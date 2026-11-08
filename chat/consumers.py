@@ -1,10 +1,15 @@
-
 from channels.generic.websocket import JsonWebsocketConsumer
 from asgiref.sync import async_to_sync
 from django.contrib.auth import get_user_model
 from django.db import transaction
+from django.utils import timezone
 
-from .models import ChatRoom, Message, PresenceConnection
+from .models import (
+    ChatRoom,
+    Message,
+    PresenceConnection,
+    UserProfile
+)
 
 
 class ChatConsumer(JsonWebsocketConsumer):
@@ -13,9 +18,9 @@ class ChatConsumer(JsonWebsocketConsumer):
         self.room_id = self.scope["url_route"]["kwargs"]["room_id"]
         self.room_group_name = f"chat_{self.room_id}"
         self.presence_registered = False
-        self.username = self.scope["user"].username
 
         user = self.scope["user"]
+        self.username = user.username
 
         if not user.is_authenticated:
             self.close()
@@ -30,7 +35,6 @@ class ChatConsumer(JsonWebsocketConsumer):
             self.close()
             return
 
-        # Register this connection and detect first connection
         with transaction.atomic():
             User = get_user_model()
 
@@ -56,26 +60,45 @@ class ChatConsumer(JsonWebsocketConsumer):
 
         self.accept()
 
-        # Send current online users to this connection
+        participants = ChatRoom.objects.get(
+            id=self.room_id
+        ).participants.all()
+
+        profiles = UserProfile.objects.filter(
+            user__in=participants
+        ).select_related("user")
+
+        last_seen_data = {
+            profile.user.username: (
+                profile.last_seen.isoformat()
+                if profile.last_seen else None
+            )
+            for profile in profiles
+        }
+
         online_users = list(
             PresenceConnection.objects.filter(
                 room_id=self.room_id
-            ).values_list("user__username", flat=True).distinct()
+            ).values_list(
+                "user__username",
+                flat=True
+            ).distinct()
         )
 
         self.send_json({
             "type": "presence.snapshot",
-            "online_users": online_users
+            "online_users": online_users,
+            "last_seen": last_seen_data
         })
 
-        # Notify others only when this is the user's first connection
         if not already_connected:
             async_to_sync(self.channel_layer.group_send)(
                 self.room_group_name,
                 {
                     "type": "presence.update",
                     "username": self.username,
-                    "online": True
+                    "online": True,
+                    "last_seen": None
                 }
             )
 
@@ -95,19 +118,27 @@ class ChatConsumer(JsonWebsocketConsumer):
 
             self.presence_registered = False
 
-            # Check whether another tab is still connected
+            # Check for connections in ANY room
             still_connected = PresenceConnection.objects.filter(
-                user=self.scope["user"],
-                room_id=self.room_id
+                user=self.scope["user"]
             ).exists()
 
             if not still_connected:
+
+                last_seen = timezone.now()
+
+                UserProfile.objects.update_or_create(
+                    user=self.scope["user"],
+                    defaults={"last_seen": last_seen}
+                )
+
                 async_to_sync(self.channel_layer.group_send)(
                     self.room_group_name,
                     {
                         "type": "presence.update",
                         "username": self.username,
-                        "online": False
+                        "online": False,
+                        "last_seen": last_seen.isoformat()
                     }
                 )
 
@@ -150,5 +181,6 @@ class ChatConsumer(JsonWebsocketConsumer):
         self.send_json({
             "type": "presence.update",
             "username": event["username"],
-            "online": event["online"]
+            "online": event["online"],
+            "last_seen": event.get("last_seen")
         })
