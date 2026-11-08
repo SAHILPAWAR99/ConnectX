@@ -45,3 +45,24 @@ class Message(models.Model):
 
     def __str__(self):
         return f"{self.sender} : {self.content[:30]}"
+
+
+class PresenceConnection(models.Model):
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="presence_connections"
+    )
+    room = models.ForeignKey(
+        ChatRoom,
+        on_delete=models.CASCADE,
+        related_name="presence_connections"
+    )
+    channel_name = models.CharField(
+        max_length=255,
+        unique=True
+    )
+    connected_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.user.username} in room {self.room_id}"
