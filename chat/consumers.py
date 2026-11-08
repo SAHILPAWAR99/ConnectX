@@ -13,10 +13,10 @@ class ChatConsumer(JsonWebsocketConsumer):
         self.room_id = self.scope["url_route"]["kwargs"]["room_id"]
         self.room_group_name = f"chat_{self.room_id}"
         self.presence_registered = False
+        self.username = self.scope["user"].username
 
         user = self.scope["user"]
 
-        # Only authenticated room participants can connect
         if not user.is_authenticated:
             self.close()
             return
@@ -30,13 +30,16 @@ class ChatConsumer(JsonWebsocketConsumer):
             self.close()
             return
 
-        # Register this individual connection
+        # Register this connection and detect first connection
         with transaction.atomic():
             User = get_user_model()
 
-            User.objects.select_for_update().get(
-                pk=user.pk
-            )
+            User.objects.select_for_update().get(pk=user.pk)
+
+            already_connected = PresenceConnection.objects.filter(
+                user=user,
+                room_id=self.room_id
+            ).exists()
 
             PresenceConnection.objects.create(
                 user=user,
@@ -53,6 +56,29 @@ class ChatConsumer(JsonWebsocketConsumer):
 
         self.accept()
 
+        # Send current online users to this connection
+        online_users = list(
+            PresenceConnection.objects.filter(
+                room_id=self.room_id
+            ).values_list("user__username", flat=True).distinct()
+        )
+
+        self.send_json({
+            "type": "presence.snapshot",
+            "online_users": online_users
+        })
+
+        # Notify others only when this is the user's first connection
+        if not already_connected:
+            async_to_sync(self.channel_layer.group_send)(
+                self.room_group_name,
+                {
+                    "type": "presence.update",
+                    "username": self.username,
+                    "online": True
+                }
+            )
+
     def disconnect(self, close_code):
 
         if hasattr(self, "room_group_name"):
@@ -61,7 +87,6 @@ class ChatConsumer(JsonWebsocketConsumer):
                 self.channel_name
             )
 
-        # Remove only this WebSocket connection
         if getattr(self, "presence_registered", False):
 
             PresenceConnection.objects.filter(
@@ -70,6 +95,22 @@ class ChatConsumer(JsonWebsocketConsumer):
 
             self.presence_registered = False
 
+            # Check whether another tab is still connected
+            still_connected = PresenceConnection.objects.filter(
+                user=self.scope["user"],
+                room_id=self.room_id
+            ).exists()
+
+            if not still_connected:
+                async_to_sync(self.channel_layer.group_send)(
+                    self.room_group_name,
+                    {
+                        "type": "presence.update",
+                        "username": self.username,
+                        "online": False
+                    }
+                )
+
     def receive_json(self, content, **kwargs):
 
         message = content.get("message", "").strip()
@@ -77,14 +118,12 @@ class ChatConsumer(JsonWebsocketConsumer):
         if not message or len(message) > 2000:
             return
 
-        # Save message in the database
         saved_message = Message.objects.create(
             room_id=self.room_id,
             sender=self.scope["user"],
             content=message
         )
 
-        # Broadcast the saved message to everyone in the room
         async_to_sync(self.channel_layer.group_send)(
             self.room_group_name,
             {
@@ -99,8 +138,17 @@ class ChatConsumer(JsonWebsocketConsumer):
     def chat_message(self, event):
 
         self.send_json({
+            "type": "chat.message",
             "message": event["message"],
             "username": event["username"],
             "timestamp": event["timestamp"],
             "message_id": event["message_id"],
+        })
+
+    def presence_update(self, event):
+
+        self.send_json({
+            "type": "presence.update",
+            "username": event["username"],
+            "online": event["online"]
         })
