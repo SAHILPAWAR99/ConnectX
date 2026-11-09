@@ -1,3 +1,4 @@
+
 from channels.generic.websocket import JsonWebsocketConsumer
 from asgiref.sync import async_to_sync
 from django.contrib.auth import get_user_model
@@ -118,7 +119,6 @@ class ChatConsumer(JsonWebsocketConsumer):
 
             self.presence_registered = False
 
-            # Check for connections in ANY room
             still_connected = PresenceConnection.objects.filter(
                 user=self.scope["user"]
             ).exists()
@@ -143,6 +143,26 @@ class ChatConsumer(JsonWebsocketConsumer):
                 )
 
     def receive_json(self, content, **kwargs):
+
+        event_type = content.get("type", "chat.message")
+
+        # Handle typing events
+        if event_type == "typing":
+
+            async_to_sync(self.channel_layer.group_send)(
+                self.room_group_name,
+                {
+                    "type": "chat.typing",
+                    "username": self.username,
+                    "is_typing": bool(content.get("is_typing", False))
+                }
+            )
+
+            return
+
+        # Handle normal chat messages
+        if event_type != "chat.message":
+            return
 
         message = content.get("message", "").strip()
 
@@ -183,4 +203,16 @@ class ChatConsumer(JsonWebsocketConsumer):
             "username": event["username"],
             "online": event["online"],
             "last_seen": event.get("last_seen")
+        })
+
+    def chat_typing(self, event):
+
+        # Don't send the user's own typing event back to them
+        if event["username"] == self.username:
+            return
+
+        self.send_json({
+            "type": "typing",
+            "username": event["username"],
+            "is_typing": event["is_typing"]
         })
