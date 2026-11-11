@@ -1,6 +1,7 @@
 
 from django.db import models
 from django.conf import settings
+import uuid
 
 
 class UserProfile(models.Model):
@@ -40,6 +41,12 @@ class Message(models.Model):
     )
     content = models.TextField()
     timestamp = models.DateTimeField(auto_now_add=True)
+
+    client_id = models.UUIDField(
+        default=uuid.uuid4,
+        editable=False,
+        unique=True
+    )
 
     class Meta:
         ordering = ["timestamp"]

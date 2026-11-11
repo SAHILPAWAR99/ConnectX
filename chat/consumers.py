@@ -1,4 +1,6 @@
 
+import uuid
+
 from channels.generic.websocket import JsonWebsocketConsumer
 from asgiref.sync import async_to_sync
 from django.contrib.auth import get_user_model
@@ -38,7 +40,6 @@ class ChatConsumer(JsonWebsocketConsumer):
 
         with transaction.atomic():
             User = get_user_model()
-
             User.objects.select_for_update().get(pk=user.pk)
 
             already_connected = PresenceConnection.objects.filter(
@@ -146,7 +147,7 @@ class ChatConsumer(JsonWebsocketConsumer):
 
         event_type = content.get("type", "chat.message")
 
-        # Handle typing events
+        # Typing events
         if event_type == "typing":
 
             async_to_sync(self.channel_layer.group_send)(
@@ -160,31 +161,70 @@ class ChatConsumer(JsonWebsocketConsumer):
 
             return
 
-        # Handle normal chat messages
+        # Normal messages
         if event_type != "chat.message":
             return
 
         message = content.get("message", "").strip()
+        client_id = content.get("client_id")
 
         if not message or len(message) > 2000:
             return
 
-        saved_message = Message.objects.create(
-            room_id=self.room_id,
-            sender=self.scope["user"],
-            content=message
-        )
+        # Validate client-generated UUID
+        try:
+            client_id = uuid.UUID(str(client_id))
+        except (ValueError, TypeError, AttributeError):
+            self.send_json({
+                "type": "message.error",
+                "client_id": str(client_id),
+                "error": "Invalid message ID."
+            })
+            return
 
-        async_to_sync(self.channel_layer.group_send)(
-            self.room_group_name,
-            {
-                "type": "chat.message",
-                "message": saved_message.content,
-                "username": saved_message.sender.username,
-                "timestamp": saved_message.timestamp.isoformat(),
-                "message_id": saved_message.id,
+        # Find or create message safely
+        saved_message, created = Message.objects.get_or_create(
+            client_id=client_id,
+            defaults={
+                "room_id": self.room_id,
+                "sender": self.scope["user"],
+                "content": message
             }
         )
+
+        # Prevent reusing another user's message ID
+        if (
+            saved_message.room_id != self.room_id
+            or saved_message.sender_id != self.scope["user"].id
+        ):
+            self.send_json({
+                "type": "message.error",
+                "client_id": str(client_id),
+                "error": "Message ID conflict."
+            })
+            return
+
+        # Confirm successful database storage to sender
+        self.send_json({
+            "type": "message.ack",
+            "client_id": str(client_id),
+            "message_id": saved_message.id,
+            "timestamp": saved_message.timestamp.isoformat()
+        })
+
+        # Broadcast only newly created messages
+        if created:
+            async_to_sync(self.channel_layer.group_send)(
+                self.room_group_name,
+                {
+                    "type": "chat.message",
+                    "message": saved_message.content,
+                    "username": saved_message.sender.username,
+                    "timestamp": saved_message.timestamp.isoformat(),
+                    "message_id": saved_message.id,
+                    "client_id": str(client_id)
+                }
+            )
 
     def chat_message(self, event):
 
@@ -194,6 +234,7 @@ class ChatConsumer(JsonWebsocketConsumer):
             "username": event["username"],
             "timestamp": event["timestamp"],
             "message_id": event["message_id"],
+            "client_id": event["client_id"]
         })
 
     def presence_update(self, event):
@@ -207,7 +248,6 @@ class ChatConsumer(JsonWebsocketConsumer):
 
     def chat_typing(self, event):
 
-        # Don't send the user's own typing event back to them
         if event["username"] == self.username:
             return
 

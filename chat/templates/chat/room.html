@@ -243,6 +243,35 @@
             padding: 0 5px;
         }
 
+        /* Message delivery status */
+
+        .message-status {
+            font-size: 10px;
+            color: #94a3b8;
+            padding: 0 5px;
+        }
+
+        .message-status.sent-status {
+            color: #60a5fa;
+        }
+
+        .message-status.failed {
+            color: #f87171;
+        }
+
+        .retry-button {
+            background: none;
+            border: none;
+            color: #60a5fa;
+            cursor: pointer;
+            font-size: 10px;
+            margin-left: 5px;
+        }
+
+        .retry-button:hover {
+            text-decoration: underline;
+        }
+
         /* Typing indicator */
 
         .typing-indicator {
@@ -469,7 +498,10 @@
 
         {% for message in messages %}
 
-            <div class="message-row {% if message.sender_id == request.user.id %}sent{% else %}received{% endif %}">
+            <div
+                class="message-row {% if message.sender_id == request.user.id %}sent{% else %}received{% endif %}"
+                {% if message.client_id %}data-client-id="{{ message.client_id }}"{% endif %}
+            >
 
                 <div class="avatar">
                     {{ message.sender.username|first|upper }}
@@ -489,6 +521,12 @@
                     >
                         {{ message.timestamp|date:"d M Y, H:i" }}
                     </small>
+
+                    {% if message.sender_id == request.user.id and message.client_id %}
+                        <small class="message-status sent-status">
+                            Sent ✓
+                        </small>
+                    {% endif %}
 
                 </div>
 
@@ -571,14 +609,42 @@
     let typingTimer = null;
     let isTyping = false;
 
-    // Each remote user gets their own timeout.
     const typingUsers = new Map();
 
     const TYPING_TIMEOUT = 1200;
     const REMOTE_TYPING_TIMEOUT = 3500;
 
+    // Pending messages waiting for server acknowledgement.
+    const pendingMessages = new Map();
 
-    // Format timestamps
+    const ACK_TIMEOUT = 8000;
+
+
+    // Generate a unique message ID.
+
+    function generateClientId() {
+
+        if (crypto.randomUUID) {
+            return crypto.randomUUID();
+        }
+
+        const bytes = new Uint8Array(16);
+        crypto.getRandomValues(bytes);
+
+        bytes[6] = (bytes[6] & 0x0f) | 0x40;
+        bytes[8] = (bytes[8] & 0x3f) | 0x80;
+
+        return Array.from(bytes, (byte, index) => {
+            const value = byte.toString(16).padStart(2, "0");
+
+            return [4, 6, 8, 10].includes(index)
+                ? "-" + value
+                : value;
+        }).join("");
+    }
+
+
+    // Format timestamps.
 
     function formatTimestamp(timestamp) {
 
@@ -599,7 +665,7 @@
     });
 
 
-    // Remove empty-room message
+    // Remove empty-room message.
 
     function removeEmptyMessage() {
 
@@ -613,18 +679,53 @@
     }
 
 
-    // Auto-scroll
+    // Auto-scroll.
 
     function scrollToLatest() {
         messages.scrollTop = messages.scrollHeight;
     }
 
 
-    // Display messages safely
+    // Find an existing message by client ID.
 
-    function displayMessage(username, message, timestamp) {
+    function findMessage(clientId) {
+
+        if (!clientId) return null;
+
+        return Array.from(
+            messages.querySelectorAll("[data-client-id]")
+        ).find(function(row) {
+            return row.dataset.clientId === clientId;
+        }) || null;
+    }
+
+
+    // Display messages safely.
+
+    function displayMessage(
+        username,
+        message,
+        timestamp,
+        clientId = null,
+        initialStatus = null
+    ) {
 
         removeEmptyMessage();
+
+        // Avoid rendering a duplicate message.
+        const existingMessage = findMessage(clientId);
+
+        if (existingMessage) {
+
+            const existingTime =
+                existingMessage.querySelector(".timestamp");
+
+            if (existingTime && timestamp) {
+                existingTime.textContent = formatTimestamp(timestamp);
+            }
+
+            return existingMessage;
+        }
 
         const isSent = username === currentUser;
 
@@ -632,6 +733,10 @@
 
         messageRow.className =
             "message-row " + (isSent ? "sent" : "received");
+
+        if (clientId) {
+            messageRow.dataset.clientId = clientId;
+        }
 
         const avatar = document.createElement("div");
 
@@ -661,16 +766,140 @@
         messageContent.appendChild(bubble);
         messageContent.appendChild(time);
 
+        // Delivery status for own messages.
+
+        if (isSent && clientId) {
+
+            const deliveryStatus = document.createElement("small");
+
+            deliveryStatus.className = "message-status";
+            deliveryStatus.textContent =
+                initialStatus || "Sending...";
+
+            messageContent.appendChild(deliveryStatus);
+
+            if (initialStatus === "Failed") {
+                addRetryButton(messageContent, clientId);
+            }
+        }
+
         messageRow.appendChild(avatar);
         messageRow.appendChild(messageContent);
 
         messages.appendChild(messageRow);
 
         scrollToLatest();
+
+        return messageRow;
     }
 
 
-    // Update presence
+    // Add retry button.
+
+    function addRetryButton(container, clientId) {
+
+        if (container.querySelector(".retry-button")) return;
+
+        const button = document.createElement("button");
+
+        button.className = "retry-button";
+        button.textContent = "Retry";
+
+        button.addEventListener("click", function() {
+            retryMessage(clientId);
+        });
+
+        container.appendChild(button);
+    }
+
+
+    // Update message delivery status.
+
+    function updateMessageStatus(clientId, messageStatus) {
+
+        const messageRow = findMessage(clientId);
+
+        if (!messageRow) return;
+
+        const statusElement =
+            messageRow.querySelector(".message-status");
+
+        if (!statusElement) return;
+
+        statusElement.textContent = messageStatus;
+        statusElement.className = "message-status";
+
+        const oldRetry =
+            messageRow.querySelector(".retry-button");
+
+        if (oldRetry) {
+            oldRetry.remove();
+        }
+
+        if (messageStatus === "Sent ✓") {
+            statusElement.classList.add("sent-status");
+        }
+
+        if (messageStatus === "Failed") {
+
+            statusElement.classList.add("failed");
+
+            addRetryButton(
+                messageRow.querySelector(".message-content"),
+                clientId
+            );
+        }
+    }
+
+
+    // Send a message to the server.
+
+    function sendMessage(clientId) {
+
+        const pending = pendingMessages.get(clientId);
+
+        if (!pending) return;
+
+        if (chatSocket.readyState !== WebSocket.OPEN) {
+
+            updateMessageStatus(clientId, "Failed");
+
+            return;
+        }
+
+        clearTimeout(pending.timeout);
+
+        pending.attempts++;
+
+        updateMessageStatus(clientId, "Sending...");
+
+        chatSocket.send(JSON.stringify({
+            type: "chat.message",
+            message: pending.message,
+            client_id: clientId
+        }));
+
+        // Wait for server acknowledgement.
+
+        pending.timeout = setTimeout(function() {
+
+            if (pendingMessages.has(clientId)) {
+                updateMessageStatus(clientId, "Failed");
+            }
+
+        }, ACK_TIMEOUT);
+    }
+
+
+    // Retry a failed message using the SAME client ID.
+
+    function retryMessage(clientId) {
+
+        sendMessage(clientId);
+    }
+
+
+    // Update presence.
 
     function updatePresence(username, online, lastSeen = null) {
 
@@ -704,7 +933,6 @@
                 } else {
 
                     label.textContent = "Never active";
-
                 }
             }
         });
@@ -713,7 +941,7 @@
     }
 
 
-    // Update online count
+    // Update online count.
 
     function updateOnlineCount() {
 
@@ -726,7 +954,7 @@
     }
 
 
-    // Initial presence snapshot
+    // Initial presence snapshot.
 
     function applyPresenceSnapshot(onlineUsers, lastSeenData) {
 
@@ -745,7 +973,7 @@
     }
 
 
-    // Render typing indicator
+    // Render typing indicator.
 
     function updateTypingIndicator() {
 
@@ -754,6 +982,7 @@
         if (names.length === 0) {
 
             typingIndicator.replaceChildren();
+
             return;
         }
 
@@ -770,16 +999,18 @@
         typingIndicator.replaceChildren();
 
         const textElement = document.createElement("span");
+
         textElement.textContent = text;
 
         const dots = document.createElement("span");
+
         dots.className = "typing-dots";
 
         for (let i = 0; i < 3; i++) {
 
             const dot = document.createElement("span");
-            dots.appendChild(dot);
 
+            dots.appendChild(dot);
         }
 
         typingIndicator.appendChild(textElement);
@@ -787,19 +1018,16 @@
     }
 
 
-    // Handle incoming typing events
+    // Handle incoming typing events.
 
     function handleTypingEvent(username, typing) {
 
         if (username === currentUser) return;
 
-        // Clear previous timeout for this user.
-
         if (typingUsers.has(username)) {
 
             clearTimeout(typingUsers.get(username));
             typingUsers.delete(username);
-
         }
 
         if (typing) {
@@ -818,7 +1046,7 @@
     }
 
 
-    // Clear one user's typing state
+    // Clear one user's typing state.
 
     function clearUserTyping(username) {
 
@@ -826,14 +1054,13 @@
 
             clearTimeout(typingUsers.get(username));
             typingUsers.delete(username);
-
         }
 
         updateTypingIndicator();
     }
 
 
-    // Clear all typing states
+    // Clear all typing states.
 
     function clearAllTyping() {
 
@@ -842,11 +1069,12 @@
         });
 
         typingUsers.clear();
+
         updateTypingIndicator();
     }
 
 
-    // Send typing status
+    // Send typing status.
 
     function sendTypingStatus(typing) {
 
@@ -861,7 +1089,7 @@
     }
 
 
-    // Stop typing
+    // Stop typing.
 
     function stopTyping() {
 
@@ -870,21 +1098,21 @@
         if (isTyping) {
 
             isTyping = false;
-            sendTypingStatus(false);
 
+            sendTypingStatus(false);
         }
     }
 
 
-    // Detect typing
+    // Detect typing.
 
     input.addEventListener("input", function() {
 
         if (!isTyping) {
 
             isTyping = true;
-            sendTypingStatus(true);
 
+            sendTypingStatus(true);
         }
 
         clearTimeout(typingTimer);
@@ -898,17 +1126,17 @@
     });
 
 
-    // Stop typing on blur
+    // Stop typing on blur.
 
     input.addEventListener("blur", stopTyping);
 
 
-    // Scroll on load
+    // Scroll on load.
 
     window.addEventListener("load", scrollToLatest);
 
 
-    // WebSocket connected
+    // WebSocket connected.
 
     chatSocket.onopen = function() {
 
@@ -924,11 +1152,14 @@
     };
 
 
-    // Receive WebSocket events
+    // Receive WebSocket events.
 
     chatSocket.onmessage = function(event) {
 
         const data = JSON.parse(event.data);
+
+
+        // Presence snapshot.
 
         if (data.type === "presence.snapshot") {
 
@@ -939,6 +1170,9 @@
 
             return;
         }
+
+
+        // Presence update.
 
         if (data.type === "presence.update") {
 
@@ -951,6 +1185,9 @@
             return;
         }
 
+
+        // Typing indicator.
+
         if (data.type === "typing") {
 
             handleTypingEvent(
@@ -961,12 +1198,52 @@
             return;
         }
 
+
+        // Server acknowledgement.
+
+        if (data.type === "message.ack") {
+
+            const pending = pendingMessages.get(data.client_id);
+
+            if (pending) {
+                clearTimeout(pending.timeout);
+            }
+
+            updateMessageStatus(data.client_id, "Sent ✓");
+
+            pendingMessages.delete(data.client_id);
+
+            return;
+        }
+
+
+        // Server message error.
+
+        if (data.type === "message.error") {
+
+            const pending = pendingMessages.get(data.client_id);
+
+            if (pending) {
+                clearTimeout(pending.timeout);
+            }
+
+            updateMessageStatus(data.client_id, "Failed");
+
+            console.error("Message error:", data.error);
+
+            return;
+        }
+
+
+        // New chat message.
+
         if (data.type === "chat.message") {
 
             displayMessage(
                 data.username,
                 data.message,
-                data.timestamp
+                data.timestamp,
+                data.client_id
             );
 
             clearUserTyping(data.username);
@@ -974,7 +1251,7 @@
     };
 
 
-    // WebSocket disconnected
+    // WebSocket disconnected.
 
     chatSocket.onclose = function(event) {
 
@@ -988,10 +1265,18 @@
 
         input.disabled = true;
         sendButton.disabled = true;
+
+        // Mark unacknowledged messages as failed.
+        pendingMessages.forEach(function(pending, clientId) {
+
+            clearTimeout(pending.timeout);
+
+            updateMessageStatus(clientId, "Failed");
+        });
     };
 
 
-    // WebSocket error
+    // WebSocket error.
 
     chatSocket.onerror = function(error) {
 
@@ -1002,7 +1287,7 @@
     };
 
 
-    // Send messages
+    // Send messages.
 
     form.addEventListener("submit", function(event) {
 
@@ -1010,28 +1295,51 @@
 
         const message = input.value.trim();
 
-        if (!message) return;
+        if (!message || message.length > 2000) return;
 
-        if (chatSocket.readyState === WebSocket.OPEN) {
+        if (chatSocket.readyState !== WebSocket.OPEN) {
 
-            stopTyping();
+            status.textContent = "Disconnected. Message not sent.";
 
-            chatSocket.send(JSON.stringify({
-                type: "chat.message",
-                message: message
-            }));
-
-            input.value = "";
-            input.focus();
+            return;
         }
 
+        stopTyping();
+
+        const clientId = generateClientId();
+
+        pendingMessages.set(clientId, {
+            message: message,
+            attempts: 0,
+            timeout: null
+        });
+
+        // Display immediately.
+
+        displayMessage(
+            currentUser,
+            message,
+            new Date().toISOString(),
+            clientId,
+            "Sending..."
+        );
+
+        sendMessage(clientId);
+
+        input.value = "";
+        input.focus();
     });
 
 
-    // Stop typing when page closes
+    // Stop typing when page closes.
 
     window.addEventListener("beforeunload", function() {
+
         stopTyping();
+
+        pendingMessages.forEach(function(pending) {
+            clearTimeout(pending.timeout);
+        });
     });
 
 </script>
