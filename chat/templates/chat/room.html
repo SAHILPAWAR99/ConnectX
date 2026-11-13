@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -128,6 +127,73 @@
             color: #94a3b8;
             font-size: 11px;
             white-space: nowrap;
+        }
+
+        /* Group information panel */
+
+        .group-info {
+            position: relative;
+            flex-shrink: 0;
+        }
+
+        .group-info summary {
+            list-style: none;
+            cursor: pointer;
+            background: #1e293b;
+            border: 1px solid #334155;
+            color: #cbd5e1;
+            padding: 10px 13px;
+            border-radius: 9px;
+            font-size: 12px;
+            white-space: nowrap;
+        }
+
+        .group-info summary::-webkit-details-marker {
+            display: none;
+        }
+
+        .group-info summary:hover {
+            border-color: #3b82f6;
+            color: #ffffff;
+        }
+
+        .group-info-panel {
+            position: absolute;
+            z-index: 20;
+            top: calc(100% + 10px);
+            right: 0;
+            width: min(320px, calc(100vw - 30px));
+            max-height: 60vh;
+            overflow-y: auto;
+            padding: 16px;
+            background: #111827;
+            border: 1px solid #334155;
+            border-radius: 12px;
+            box-shadow: 0 14px 35px rgba(0, 0, 0, 0.4);
+        }
+
+        .group-info-heading {
+            color: #e5e7eb;
+            font-size: 13px;
+            font-weight: bold;
+            margin-bottom: 12px;
+        }
+
+        .presence-list {
+            display: flex;
+            flex-direction: column;
+            align-items: stretch;
+            gap: 12px;
+        }
+
+        .presence-user {
+            font-size: 12px;
+        }
+
+        .online-count {
+            display: block;
+            padding-top: 12px;
+            border-top: 1px solid #263244;
         }
 
         /* Messages */
@@ -397,9 +463,12 @@
                 font-size: 16px;
             }
 
-            .presence-list {
-                width: 100%;
-                justify-content: flex-start;
+            .group-info {
+                margin-left: auto;
+            }
+
+            .group-info-panel {
+                right: 0;
             }
 
             .messages-container {
@@ -446,29 +515,43 @@
 
         </div>
 
-        <div class="presence-list" id="presence-list">
+        <details class="group-info">
+            <summary>
+                Group info · {{ member_count }} members
+            </summary>
 
-            {% for participant in room.participants.all %}
-
-                <div class="presence-user"
-                     data-presence-user="{{ participant.username }}">
-
-                    <span class="presence-dot"></span>
-
-                    <div>
-                        <span>{{ participant.username }}</span>
-                        <small class="presence-label">Checking...</small>
-                    </div>
-
+            <div class="group-info-panel">
+                <div class="group-info-heading">
+                    Participants ({{ member_count }})
                 </div>
 
-            {% endfor %}
+                <div class="presence-list" id="presence-list">
 
-            <span class="online-count" id="online-count">
-                0 online
-            </span>
+                    {% for participant in participants %}
 
-        </div>
+                        <div class="presence-user"
+                             data-presence-user="{{ participant.username }}">
+
+                            <span class="presence-dot"></span>
+
+                            <div>
+                                <span>
+                                    {{ participant.username }}{% if participant.id == request.user.id %} (You){% endif %}
+                                </span>
+                                <small class="presence-label">Checking...</small>
+                            </div>
+
+                        </div>
+
+                    {% endfor %}
+
+                    <span class="online-count" id="online-count">
+                        0 online
+                    </span>
+
+                </div>
+            </div>
+        </details>
 
         <div class="brand">ConnectX.</div>
 
