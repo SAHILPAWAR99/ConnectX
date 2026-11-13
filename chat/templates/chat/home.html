@@ -28,6 +28,7 @@
 
         .sidebar {
             width: 300px;
+            flex-shrink: 0;
             background: #111827;
             border-right: 1px solid #263244;
             padding: 28px 20px;
@@ -92,18 +93,91 @@
             line-height: 1.6;
         }
 
+        /* Create Group */
+
+        .group-section {
+            margin-top: 30px;
+            padding-top: 22px;
+            border-top: 1px solid #263244;
+        }
+
+        .group-form {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .group-input,
+        .user-select {
+            width: 100%;
+            background: #1e293b;
+            color: #e5e7eb;
+            border: 1px solid #334155;
+            border-radius: 8px;
+            padding: 12px;
+            font-size: 13px;
+            outline: none;
+        }
+
+        .group-input:focus,
+        .user-select:focus {
+            border-color: #3b82f6;
+        }
+
+        .user-select {
+            min-height: 120px;
+        }
+
+        .user-select option {
+            padding: 7px;
+        }
+
+        .form-hint {
+            color: #94a3b8;
+            font-size: 11px;
+            line-height: 1.5;
+        }
+
+        .create-button {
+            background: #2563eb;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            padding: 12px;
+            font-size: 13px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: 0.2s;
+        }
+
+        .create-button:hover {
+            background: #1d4ed8;
+        }
+
+        .error-message {
+            background: #451a1a;
+            border: 1px solid #7f1d1d;
+            color: #fca5a5;
+            padding: 11px;
+            border-radius: 8px;
+            font-size: 12px;
+            line-height: 1.5;
+        }
+
         .main {
             flex: 1;
+            min-width: 0;
             display: flex;
             flex-direction: column;
         }
 
         .topbar {
-            height: 75px;
+            min-height: 75px;
             padding: 0 35px;
             display: flex;
             align-items: center;
             justify-content: space-between;
+            gap: 15px;
             border-bottom: 1px solid #263244;
             background: #111827;
         }
@@ -177,7 +251,7 @@
             }
 
             .topbar {
-                padding: 0 18px;
+                padding: 15px 18px;
             }
 
             .content {
@@ -224,10 +298,81 @@
             {% empty %}
 
                 <p class="empty-rooms">
-                    No conversations yet. Ask an administrator to add you to a chat room.
+                    No conversations yet. Create your first group!
                 </p>
 
             {% endfor %}
+
+        </div>
+
+        <div class="group-section">
+
+            <h3 class="section-title">Create a group</h3>
+
+            {% if error %}
+                <div class="error-message">
+                    {{ error }}
+                </div>
+            {% endif %}
+
+            <form
+                method="POST"
+                action="{% url 'create_group' %}"
+                class="group-form"
+            >
+
+                {% csrf_token %}
+
+                <input
+                    type="text"
+                    name="group_name"
+                    class="group-input"
+                    placeholder="Enter group name"
+                    maxlength="100"
+                    value="{{ previous_group_name|default:'' }}"
+                    required
+                >
+
+                <label class="form-hint">
+                    Select people to add:
+                </label>
+
+                <select
+                    name="participants"
+                    class="user-select"
+                    multiple
+                    required
+                >
+
+                    {% for user in available_users %}
+
+                        <option value="{{ user.id }}">
+                            {{ user.username }}
+                        </option>
+
+                    {% empty %}
+
+                        <option disabled>
+                            No other registered users available
+                        </option>
+
+                    {% endfor %}
+
+                </select>
+
+                <p class="form-hint">
+                    Hold Ctrl (Windows) or Command (Mac) to select multiple people.
+                </p>
+
+                <button
+                    type="submit"
+                    class="create-button"
+                    {% if not available_users %}disabled{% endif %}
+                >
+                    + Create Group
+                </button>
+
+            </form>
 
         </div>
 
@@ -244,6 +389,7 @@
 
             <form method="POST" action="{% url 'logout' %}">
                 {% csrf_token %}
+
                 <button class="logout-button" type="submit">
                     Logout
                 </button>
@@ -257,11 +403,14 @@
 
                 <div class="welcome-icon">💬</div>
 
-                <h1>Welcome to <span class="highlight">ConnectX</span></h1>
+                <h1>
+                    Welcome to <span class="highlight">ConnectX</span>
+                </h1>
 
                 <p>
                     Your conversations, all in one place.
-                    Select a conversation from the sidebar to start chatting.
+                    Select a conversation from the sidebar to start chatting,
+                    or create a group and bring everyone together.
                 </p>
 
             </div>
