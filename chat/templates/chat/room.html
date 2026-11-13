@@ -4,7 +4,6 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
     <title>ConnectX | Chat Room {{ room.id }}</title>
 
     <style>
@@ -27,8 +26,6 @@
             display: flex;
             flex-direction: column;
         }
-
-        /* Header */
 
         .chat-header {
             min-height: 78px;
@@ -243,16 +240,10 @@
             padding: 0 5px;
         }
 
-        /* Message delivery status */
-
         .message-status {
             font-size: 10px;
             color: #94a3b8;
             padding: 0 5px;
-        }
-
-        .message-status.sent-status {
-            color: #60a5fa;
         }
 
         .message-status.failed {
@@ -260,11 +251,11 @@
         }
 
         .retry-button {
-            background: none;
+            background: transparent;
             border: none;
             color: #60a5fa;
             cursor: pointer;
-            font-size: 10px;
+            font-size: 11px;
             margin-left: 5px;
         }
 
@@ -438,8 +429,6 @@
 
 <div class="chat-app">
 
-    <!-- Header -->
-
     <header class="chat-header">
 
         <div class="header-left">
@@ -456,8 +445,6 @@
             </div>
 
         </div>
-
-        <!-- Online users -->
 
         <div class="presence-list" id="presence-list">
 
@@ -488,8 +475,6 @@
     </header>
 
 
-    <!-- Message history -->
-
     <main
         id="messages"
         class="messages-container"
@@ -498,10 +483,7 @@
 
         {% for message in messages %}
 
-            <div
-                class="message-row {% if message.sender_id == request.user.id %}sent{% else %}received{% endif %}"
-                {% if message.client_id %}data-client-id="{{ message.client_id }}"{% endif %}
-            >
+            <div class="message-row {% if message.sender_id == request.user.id %}sent{% else %}received{% endif %}">
 
                 <div class="avatar">
                     {{ message.sender.username|first|upper }}
@@ -515,18 +497,10 @@
 
                     <div class="message-bubble">{{ message.content }}</div>
 
-                    <small
-                        class="timestamp"
-                        data-timestamp="{{ message.timestamp|date:'c' }}"
-                    >
+                    <small class="timestamp"
+                           data-timestamp="{{ message.timestamp|date:'c' }}">
                         {{ message.timestamp|date:"d M Y, H:i" }}
                     </small>
-
-                    {% if message.sender_id == request.user.id and message.client_id %}
-                        <small class="message-status sent-status">
-                            Sent ✓
-                        </small>
-                    {% endif %}
 
                 </div>
 
@@ -543,12 +517,8 @@
     </main>
 
 
-    <!-- Typing indicator -->
-
     <div id="typing-indicator" class="typing-indicator"></div>
 
-
-    <!-- Composer -->
 
     <footer class="composer-area">
 
@@ -586,16 +556,22 @@
 
 <script>
 
-    // WebSocket connection
+    // ==========================================
+    // CONFIGURATION
+    // ==========================================
 
     const roomId = "{{ room.id }}";
 
     const protocol =
         window.location.protocol === "https:" ? "wss" : "ws";
 
-    const chatSocket = new WebSocket(
-        `${protocol}://${window.location.host}/ws/chat/${roomId}/`
-    );
+    const socketURL =
+        `${protocol}://${window.location.host}/ws/chat/${roomId}/`;
+
+    const HEARTBEAT_INTERVAL = 25000;
+    const ACK_TIMEOUT = 10000;
+    const TYPING_TIMEOUT = 1200;
+    const REMOTE_TYPING_TIMEOUT = 3500;
 
     const messages = document.getElementById("messages");
     const input = document.getElementById("message-input");
@@ -606,45 +582,50 @@
 
     const currentUser = messages.dataset.currentUser;
 
+    let chatSocket = null;
+    let heartbeatTimer = null;
+    let reconnectTimer = null;
+    let reconnectAttempts = 0;
+    let manuallyClosed = false;
+
     let typingTimer = null;
     let isTyping = false;
 
     const typingUsers = new Map();
 
-    const TYPING_TIMEOUT = 1200;
-    const REMOTE_TYPING_TIMEOUT = 3500;
-
-    // Pending messages waiting for server acknowledgement.
+    // client_id -> pending message data
     const pendingMessages = new Map();
 
-    const ACK_TIMEOUT = 8000;
+    // client_id -> rendered message element
+    const renderedMessages = new Map();
 
 
-    // Generate a unique message ID.
+    // ==========================================
+    // HELPERS
+    // ==========================================
 
-    function generateClientId() {
+    function generateUUID() {
 
         if (crypto.randomUUID) {
             return crypto.randomUUID();
         }
 
-        const bytes = new Uint8Array(16);
-        crypto.getRandomValues(bytes);
+        return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(
+            /[xy]/g,
+            function(character) {
 
-        bytes[6] = (bytes[6] & 0x0f) | 0x40;
-        bytes[8] = (bytes[8] & 0x3f) | 0x80;
+                const random = Math.random() * 16 | 0;
 
-        return Array.from(bytes, (byte, index) => {
-            const value = byte.toString(16).padStart(2, "0");
+                const value =
+                    character === "x"
+                        ? random
+                        : (random & 0x3 | 0x8);
 
-            return [4, 6, 8, 10].includes(index)
-                ? "-" + value
-                : value;
-        }).join("");
+                return value.toString(16);
+            }
+        );
     }
 
-
-    // Format timestamps.
 
     function formatTimestamp(timestamp) {
 
@@ -654,18 +635,10 @@
     }
 
 
-    document.querySelectorAll(".timestamp").forEach(function(element) {
+    function scrollToLatest() {
+        messages.scrollTop = messages.scrollHeight;
+    }
 
-        const timestamp = element.dataset.timestamp;
-
-        if (timestamp) {
-            element.textContent = formatTimestamp(timestamp);
-        }
-
-    });
-
-
-    // Remove empty-room message.
 
     function removeEmptyMessage() {
 
@@ -675,67 +648,54 @@
         if (emptyMessage) {
             emptyMessage.remove();
         }
-
     }
 
 
-    // Auto-scroll.
+    function setConnectionStatus(message, color) {
 
-    function scrollToLatest() {
-        messages.scrollTop = messages.scrollHeight;
+        status.textContent = message;
+        status.style.color = color;
     }
 
 
-    // Find an existing message by client ID.
+    function sendSocketData(data) {
 
-    function findMessage(clientId) {
+        if (
+            !chatSocket ||
+            chatSocket.readyState !== WebSocket.OPEN
+        ) {
+            return false;
+        }
 
-        if (!clientId) return null;
+        chatSocket.send(JSON.stringify(data));
 
-        return Array.from(
-            messages.querySelectorAll("[data-client-id]")
-        ).find(function(row) {
-            return row.dataset.clientId === clientId;
-        }) || null;
+        return true;
     }
 
 
-    // Display messages safely.
+    // ==========================================
+    // MESSAGE UI
+    // ==========================================
 
-    function displayMessage(
+    function createMessageElement(
         username,
         message,
         timestamp,
         clientId = null,
-        initialStatus = null
+        pending = false
     ) {
 
         removeEmptyMessage();
 
-        // Avoid rendering a duplicate message.
-        const existingMessage = findMessage(clientId);
-
-        if (existingMessage) {
-
-            const existingTime =
-                existingMessage.querySelector(".timestamp");
-
-            if (existingTime && timestamp) {
-                existingTime.textContent = formatTimestamp(timestamp);
-            }
-
-            return existingMessage;
-        }
-
         const isSent = username === currentUser;
 
-        const messageRow = document.createElement("div");
+        const row = document.createElement("div");
 
-        messageRow.className =
+        row.className =
             "message-row " + (isSent ? "sent" : "received");
 
         if (clientId) {
-            messageRow.dataset.clientId = clientId;
+            row.dataset.clientId = clientId;
         }
 
         const avatar = document.createElement("div");
@@ -743,9 +703,9 @@
         avatar.className = "avatar";
         avatar.textContent = username.charAt(0).toUpperCase();
 
-        const messageContent = document.createElement("div");
+        const content = document.createElement("div");
 
-        messageContent.className = "message-content";
+        content.className = "message-content";
 
         const usernameElement = document.createElement("span");
 
@@ -762,144 +722,209 @@
         time.className = "timestamp";
         time.textContent = formatTimestamp(timestamp);
 
-        messageContent.appendChild(usernameElement);
-        messageContent.appendChild(bubble);
-        messageContent.appendChild(time);
-
-        // Delivery status for own messages.
+        content.appendChild(usernameElement);
+        content.appendChild(bubble);
+        content.appendChild(time);
 
         if (isSent && clientId) {
 
-            const deliveryStatus = document.createElement("small");
+            const messageStatus = document.createElement("small");
 
-            deliveryStatus.className = "message-status";
-            deliveryStatus.textContent =
-                initialStatus || "Sending...";
+            messageStatus.className = "message-status";
+            messageStatus.textContent =
+                pending ? "Sending..." : "Sent ✓";
 
-            messageContent.appendChild(deliveryStatus);
+            content.appendChild(messageStatus);
 
-            if (initialStatus === "Failed") {
-                addRetryButton(messageContent, clientId);
+            if (pending) {
+                messageStatus.dataset.status = "pending";
             }
         }
 
-        messageRow.appendChild(avatar);
-        messageRow.appendChild(messageContent);
+        row.appendChild(avatar);
+        row.appendChild(content);
 
-        messages.appendChild(messageRow);
+        messages.appendChild(row);
+
+        if (clientId) {
+            renderedMessages.set(clientId, row);
+        }
 
         scrollToLatest();
 
-        return messageRow;
+        return row;
     }
 
 
-    // Add retry button.
+    function updateMessageStatus(clientId, message, failed = false) {
 
-    function addRetryButton(container, clientId) {
+        const row = renderedMessages.get(clientId);
 
-        if (container.querySelector(".retry-button")) return;
-
-        const button = document.createElement("button");
-
-        button.className = "retry-button";
-        button.textContent = "Retry";
-
-        button.addEventListener("click", function() {
-            retryMessage(clientId);
-        });
-
-        container.appendChild(button);
-    }
-
-
-    // Update message delivery status.
-
-    function updateMessageStatus(clientId, messageStatus) {
-
-        const messageRow = findMessage(clientId);
-
-        if (!messageRow) return;
+        if (!row) return;
 
         const statusElement =
-            messageRow.querySelector(".message-status");
+            row.querySelector(".message-status");
 
         if (!statusElement) return;
 
-        statusElement.textContent = messageStatus;
-        statusElement.className = "message-status";
+        statusElement.textContent = message;
 
-        const oldRetry =
-            messageRow.querySelector(".retry-button");
+        statusElement.classList.toggle("failed", failed);
+
+        const oldRetry = row.querySelector(".retry-button");
 
         if (oldRetry) {
             oldRetry.remove();
         }
 
-        if (messageStatus === "Sent ✓") {
-            statusElement.classList.add("sent-status");
-        }
+        if (failed) {
 
-        if (messageStatus === "Failed") {
+            const retryButton = document.createElement("button");
 
-            statusElement.classList.add("failed");
+            retryButton.className = "retry-button";
+            retryButton.textContent = "Retry";
 
-            addRetryButton(
-                messageRow.querySelector(".message-content"),
-                clientId
-            );
+            retryButton.addEventListener("click", function() {
+                retryMessage(clientId);
+            });
+
+            statusElement.appendChild(retryButton);
         }
     }
 
 
-    // Send a message to the server.
+    function displayIncomingMessage(data) {
 
-    function sendMessage(clientId) {
+        const clientId = data.client_id;
+
+        if (clientId && renderedMessages.has(clientId)) {
+
+            const existing = renderedMessages.get(clientId);
+
+            const timestamp = existing.querySelector(".timestamp");
+
+            if (timestamp && data.timestamp) {
+                timestamp.textContent =
+                    formatTimestamp(data.timestamp);
+            }
+
+            return;
+        }
+
+        createMessageElement(
+            data.username,
+            data.message,
+            data.timestamp,
+            clientId || null,
+            false
+        );
+
+        clearUserTyping(data.username);
+    }
+
+
+    // ==========================================
+    // MESSAGE SENDING + ACKNOWLEDGEMENTS
+    // ==========================================
+
+    function transmitMessage(clientId) {
 
         const pending = pendingMessages.get(clientId);
 
         if (!pending) return;
 
-        if (chatSocket.readyState !== WebSocket.OPEN) {
+        if (!sendSocketData({
+            type: "chat.message",
+            message: pending.message,
+            client_id: clientId
+        })) {
 
-            updateMessageStatus(clientId, "Failed");
+            updateMessageStatus(
+                clientId,
+                "Waiting for connection...",
+                true
+            );
 
             return;
         }
 
-        clearTimeout(pending.timeout);
-
-        pending.attempts++;
+        pending.lastSentAt = Date.now();
 
         updateMessageStatus(clientId, "Sending...");
 
-        chatSocket.send(JSON.stringify({
-            type: "chat.message",
-            message: pending.message,
-            client_id: clientId
-        }));
-
-        // Wait for server acknowledgement.
+        clearTimeout(pending.timeout);
 
         pending.timeout = setTimeout(function() {
 
             if (pendingMessages.has(clientId)) {
-                updateMessageStatus(clientId, "Failed");
+
+                updateMessageStatus(
+                    clientId,
+                    "No acknowledgement received.",
+                    true
+                );
             }
 
         }, ACK_TIMEOUT);
     }
 
 
-    // Retry a failed message using the SAME client ID.
-
     function retryMessage(clientId) {
 
-        sendMessage(clientId);
+        if (!pendingMessages.has(clientId)) return;
+
+        if (!chatSocket || chatSocket.readyState !== WebSocket.OPEN) {
+
+            setConnectionStatus(
+                "Reconnecting...",
+                "#fbbf24"
+            );
+
+            return;
+        }
+
+        transmitMessage(clientId);
     }
 
 
-    // Update presence.
+    function handleMessageAck(data) {
+
+        const clientId = data.client_id;
+
+        const pending = pendingMessages.get(clientId);
+
+        if (!pending) return;
+
+        clearTimeout(pending.timeout);
+
+        pendingMessages.delete(clientId);
+
+        updateMessageStatus(clientId, "Sent ✓");
+
+    }
+
+
+    function handleMessageError(data) {
+
+        const clientId = data.client_id;
+
+        const pending = pendingMessages.get(clientId);
+
+        if (pending) {
+            clearTimeout(pending.timeout);
+        }
+
+        updateMessageStatus(
+            clientId,
+            data.error || "Message failed.",
+            true
+        );
+    }
+
+
+    // ==========================================
+    // PRESENCE
+    // ==========================================
 
     function updatePresence(username, online, lastSeen = null) {
 
@@ -913,12 +938,16 @@
                 return;
             }
 
-            const dot = userElement.querySelector(".presence-dot");
-            const label = userElement.querySelector(".presence-label");
+            const dot =
+                userElement.querySelector(".presence-dot");
+
+            const label =
+                userElement.querySelector(".presence-label");
 
             if (online) {
 
                 dot.classList.add("online");
+
                 label.textContent = "Online";
 
             } else {
@@ -928,7 +957,8 @@
                 if (lastSeen) {
 
                     label.textContent =
-                        "Last seen " + new Date(lastSeen).toLocaleString();
+                        "Last seen " +
+                        new Date(lastSeen).toLocaleString();
 
                 } else {
 
@@ -941,8 +971,6 @@
     }
 
 
-    // Update online count.
-
     function updateOnlineCount() {
 
         const onlineUsers = document.querySelectorAll(
@@ -954,14 +982,13 @@
     }
 
 
-    // Initial presence snapshot.
-
     function applyPresenceSnapshot(onlineUsers, lastSeenData) {
 
         document.querySelectorAll("[data-presence-user]").forEach(
             function(userElement) {
 
-                const username = userElement.dataset.presenceUser;
+                const username =
+                    userElement.dataset.presenceUser;
 
                 updatePresence(
                     username,
@@ -973,7 +1000,9 @@
     }
 
 
-    // Render typing indicator.
+    // ==========================================
+    // TYPING INDICATOR
+    // ==========================================
 
     function updateTypingIndicator() {
 
@@ -989,10 +1018,15 @@
         let text = "";
 
         if (names.length === 1) {
+
             text = names[0] + " is typing";
+
         } else if (names.length === 2) {
+
             text = names.join(" and ") + " are typing";
+
         } else {
+
             text = names.length + " people are typing";
         }
 
@@ -1018,8 +1052,6 @@
     }
 
 
-    // Handle incoming typing events.
-
     function handleTypingEvent(username, typing) {
 
         if (username === currentUser) return;
@@ -1027,6 +1059,7 @@
         if (typingUsers.has(username)) {
 
             clearTimeout(typingUsers.get(username));
+
             typingUsers.delete(username);
         }
 
@@ -1035,6 +1068,7 @@
             const timeout = setTimeout(function() {
 
                 typingUsers.delete(username);
+
                 updateTypingIndicator();
 
             }, REMOTE_TYPING_TIMEOUT);
@@ -1046,21 +1080,18 @@
     }
 
 
-    // Clear one user's typing state.
-
     function clearUserTyping(username) {
 
         if (typingUsers.has(username)) {
 
             clearTimeout(typingUsers.get(username));
+
             typingUsers.delete(username);
         }
 
         updateTypingIndicator();
     }
 
-
-    // Clear all typing states.
 
     function clearAllTyping() {
 
@@ -1074,22 +1105,14 @@
     }
 
 
-    // Send typing status.
-
     function sendTypingStatus(typing) {
 
-        if (chatSocket.readyState !== WebSocket.OPEN) {
-            return;
-        }
-
-        chatSocket.send(JSON.stringify({
+        sendSocketData({
             type: "typing",
             is_typing: typing
-        }));
+        });
     }
 
-
-    // Stop typing.
 
     function stopTyping() {
 
@@ -1103,8 +1126,6 @@
         }
     }
 
-
-    // Detect typing.
 
     input.addEventListener("input", function() {
 
@@ -1122,172 +1143,248 @@
             stopTyping();
 
         }, TYPING_TIMEOUT);
-
     });
 
-
-    // Stop typing on blur.
 
     input.addEventListener("blur", stopTyping);
 
 
-    // Scroll on load.
+    // ==========================================
+    // HEARTBEAT
+    // ==========================================
 
-    window.addEventListener("load", scrollToLatest);
+    function startHeartbeat() {
 
+        stopHeartbeat();
 
-    // WebSocket connected.
+        heartbeatTimer = setInterval(function() {
 
-    chatSocket.onopen = function() {
+            if (
+                chatSocket &&
+                chatSocket.readyState === WebSocket.OPEN
+            ) {
 
-        console.log("Connected to ConnectX!");
-
-        status.textContent = "Connected";
-        status.style.color = "#4ade80";
-
-        input.disabled = false;
-        sendButton.disabled = false;
-
-        input.focus();
-    };
-
-
-    // Receive WebSocket events.
-
-    chatSocket.onmessage = function(event) {
-
-        const data = JSON.parse(event.data);
-
-
-        // Presence snapshot.
-
-        if (data.type === "presence.snapshot") {
-
-            applyPresenceSnapshot(
-                data.online_users,
-                data.last_seen
-            );
-
-            return;
-        }
-
-
-        // Presence update.
-
-        if (data.type === "presence.update") {
-
-            updatePresence(
-                data.username,
-                data.online,
-                data.last_seen
-            );
-
-            return;
-        }
-
-
-        // Typing indicator.
-
-        if (data.type === "typing") {
-
-            handleTypingEvent(
-                data.username,
-                data.is_typing
-            );
-
-            return;
-        }
-
-
-        // Server acknowledgement.
-
-        if (data.type === "message.ack") {
-
-            const pending = pendingMessages.get(data.client_id);
-
-            if (pending) {
-                clearTimeout(pending.timeout);
+                sendSocketData({
+                    type: "heartbeat"
+                });
             }
 
-            updateMessageStatus(data.client_id, "Sent ✓");
+        }, HEARTBEAT_INTERVAL);
+    }
 
-            pendingMessages.delete(data.client_id);
 
-            return;
+    function stopHeartbeat() {
+
+        if (heartbeatTimer) {
+
+            clearInterval(heartbeatTimer);
+
+            heartbeatTimer = null;
         }
+    }
 
 
-        // Server message error.
+    // ==========================================
+    // WEBSOCKET CONNECTION
+    // ==========================================
 
-        if (data.type === "message.error") {
+    function connectWebSocket() {
 
-            const pending = pendingMessages.get(data.client_id);
+        manuallyClosed = false;
 
-            if (pending) {
-                clearTimeout(pending.timeout);
-            }
+        setConnectionStatus(
+            "Connecting...",
+            "#fbbf24"
+        );
 
-            updateMessageStatus(data.client_id, "Failed");
+        chatSocket = new WebSocket(socketURL);
 
-            console.error("Message error:", data.error);
+        chatSocket.onopen = function() {
 
-            return;
-        }
+            console.log("Connected to ConnectX!");
 
+            reconnectAttempts = 0;
 
-        // New chat message.
-
-        if (data.type === "chat.message") {
-
-            displayMessage(
-                data.username,
-                data.message,
-                data.timestamp,
-                data.client_id
+            setConnectionStatus(
+                "Connected",
+                "#4ade80"
             );
 
-            clearUserTyping(data.username);
-        }
-    };
+            input.disabled = false;
+
+            sendButton.disabled = false;
+
+            startHeartbeat();
+
+            // Retry messages that have not been acknowledged.
+            pendingMessages.forEach(function(pending, clientId) {
+
+                transmitMessage(clientId);
+
+            });
+
+            input.focus();
+        };
 
 
-    // WebSocket disconnected.
+        chatSocket.onmessage = function(event) {
 
-    chatSocket.onclose = function(event) {
-
-        console.log("WebSocket disconnected:", event.code);
-
-        stopTyping();
-        clearAllTyping();
-
-        status.textContent = "Disconnected";
-        status.style.color = "#f87171";
-
-        input.disabled = true;
-        sendButton.disabled = true;
-
-        // Mark unacknowledged messages as failed.
-        pendingMessages.forEach(function(pending, clientId) {
-
-            clearTimeout(pending.timeout);
-
-            updateMessageStatus(clientId, "Failed");
-        });
-    };
+            const data = JSON.parse(event.data);
 
 
-    // WebSocket error.
+            if (data.type === "presence.snapshot") {
 
-    chatSocket.onerror = function(error) {
+                applyPresenceSnapshot(
+                    data.online_users,
+                    data.last_seen
+                );
 
-        console.error("WebSocket error:", error);
-
-        status.textContent = "Connection error";
-        status.style.color = "#f87171";
-    };
+                return;
+            }
 
 
-    // Send messages.
+            if (data.type === "presence.update") {
+
+                updatePresence(
+                    data.username,
+                    data.online,
+                    data.last_seen
+                );
+
+                return;
+            }
+
+
+            if (data.type === "typing") {
+
+                handleTypingEvent(
+                    data.username,
+                    data.is_typing
+                );
+
+                return;
+            }
+
+
+            if (data.type === "chat.message") {
+
+                displayIncomingMessage(data);
+
+                return;
+            }
+
+
+            if (data.type === "message.ack") {
+
+                handleMessageAck(data);
+
+                return;
+            }
+
+
+            if (data.type === "message.error") {
+
+                handleMessageError(data);
+
+                return;
+            }
+
+
+            if (data.type === "heartbeat.ack") {
+
+                return;
+            }
+        };
+
+
+        chatSocket.onclose = function(event) {
+
+            console.log(
+                "WebSocket disconnected:",
+                event.code
+            );
+
+            stopHeartbeat();
+
+            stopTyping();
+
+            clearAllTyping();
+
+            input.disabled = true;
+
+            sendButton.disabled = true;
+
+            pendingMessages.forEach(function(pending, clientId) {
+
+                clearTimeout(pending.timeout);
+
+                updateMessageStatus(
+                    clientId,
+                    "Connection lost.",
+                    true
+                );
+            });
+
+            if (!manuallyClosed) {
+
+                setConnectionStatus(
+                    "Disconnected. Reconnecting...",
+                    "#f87171"
+                );
+
+                scheduleReconnect();
+            }
+        };
+
+
+        chatSocket.onerror = function(error) {
+
+            console.error("WebSocket error:", error);
+
+            setConnectionStatus(
+                "Connection error",
+                "#f87171"
+            );
+        };
+    }
+
+
+    // ==========================================
+    // AUTOMATIC RECONNECTION
+    // ==========================================
+
+    function scheduleReconnect() {
+
+        if (manuallyClosed) return;
+
+        if (reconnectTimer) return;
+
+        reconnectAttempts++;
+
+        const delay = Math.min(
+            1000 * Math.pow(2, reconnectAttempts - 1),
+            15000
+        );
+
+        console.log(
+            "Reconnecting in",
+            delay / 1000,
+            "seconds"
+        );
+
+        reconnectTimer = setTimeout(function() {
+
+            reconnectTimer = null;
+
+            connectWebSocket();
+
+        }, delay);
+    }
+
+
+    // ==========================================
+    // SEND MESSAGE
+    // ==========================================
 
     form.addEventListener("submit", function(event) {
 
@@ -1295,51 +1392,90 @@
 
         const message = input.value.trim();
 
-        if (!message || message.length > 2000) return;
+        if (!message) return;
 
-        if (chatSocket.readyState !== WebSocket.OPEN) {
+        if (
+            !chatSocket ||
+            chatSocket.readyState !== WebSocket.OPEN
+        ) {
 
-            status.textContent = "Disconnected. Message not sent.";
+            setConnectionStatus(
+                "Not connected. Please wait...",
+                "#f87171"
+            );
 
             return;
         }
 
         stopTyping();
 
-        const clientId = generateClientId();
+        const clientId = generateUUID();
 
-        pendingMessages.set(clientId, {
+        const pending = {
             message: message,
-            attempts: 0,
+            lastSentAt: null,
             timeout: null
-        });
+        };
 
-        // Display immediately.
+        pendingMessages.set(clientId, pending);
 
-        displayMessage(
+        // Render immediately with a Sending status.
+        createMessageElement(
             currentUser,
             message,
             new Date().toISOString(),
             clientId,
-            "Sending..."
+            true
         );
 
-        sendMessage(clientId);
+        transmitMessage(clientId);
 
         input.value = "";
+
         input.focus();
     });
 
 
-    // Stop typing when page closes.
+    // ==========================================
+    // INITIALIZATION
+    // ==========================================
 
+    document.querySelectorAll(".timestamp").forEach(
+        function(element) {
+
+            const timestamp = element.dataset.timestamp;
+
+            if (timestamp) {
+                element.textContent =
+                    formatTimestamp(timestamp);
+            }
+        }
+    );
+
+
+    window.addEventListener("load", scrollToLatest);
+
+
+    // Start WebSocket connection.
+    connectWebSocket();
+
+
+    // Stop typing when leaving the page.
     window.addEventListener("beforeunload", function() {
+
+        manuallyClosed = true;
+
+        stopHeartbeat();
 
         stopTyping();
 
-        pendingMessages.forEach(function(pending) {
-            clearTimeout(pending.timeout);
-        });
+        if (reconnectTimer) {
+            clearTimeout(reconnectTimer);
+        }
+
+        if (chatSocket) {
+            chatSocket.close();
+        }
     });
 
 </script>
