@@ -18,7 +18,6 @@ def register_view(request):
             user = form.save()
             login(request, user)
             return redirect("home")
-
     else:
         form = RegisterForm()
 
@@ -59,28 +58,37 @@ def room_view(request, room_id):
 
     participants = room.participants.all()
 
+    available_users = User.objects.filter(
+        is_active=True
+    ).exclude(
+        id__in=participants.values_list("id", flat=True)
+    ).order_by("username")
+
     return render(request, "chat/room.html", {
         "room": room,
         "messages": messages,
         "participants": participants,
-        "member_count": participants.count()
+        "member_count": participants.count(),
+        "available_users": available_users
     })
 
 
 @login_required
 @require_POST
 def create_group(request):
-    group_name = request.POST.get("group_name", "").strip()
+    group_name = request.POST.get(
+        "group_name", ""
+    ).strip()
 
     selected_ids = request.POST.getlist("participants")
 
-    if not group_name:
-        return redirect("home")
-
-    if len(group_name) > 100:
+    if not group_name or len(group_name) > 100:
         return redirect("home")
 
     if not selected_ids:
+        return redirect("home")
+
+    if len(selected_ids) != len(set(selected_ids)):
         return redirect("home")
 
     selected_users = User.objects.filter(
@@ -90,17 +98,80 @@ def create_group(request):
         id=request.user.id
     )
 
-    if selected_users.count() != len(set(selected_ids)):
+    if selected_users.count() != len(selected_ids):
         return redirect("home")
 
-    if not selected_users.exists():
-        return redirect("home")
-
-    room = ChatRoom.objects.create(
-        name=group_name
-    )
+    room = ChatRoom.objects.create(name=group_name)
 
     room.participants.add(request.user)
     room.participants.add(*selected_users)
+
+    return redirect("room", room_id=room.id)
+
+
+@login_required
+@require_POST
+def manage_group(request, room_id):
+    room = get_object_or_404(
+        ChatRoom,
+        id=room_id,
+        participants=request.user
+    )
+
+    action = request.POST.get("action")
+
+    # Rename group
+    if action == "rename":
+        new_name = request.POST.get(
+            "group_name", ""
+        ).strip()
+
+        if new_name and len(new_name) <= 100:
+            room.name = new_name
+            room.save(update_fields=["name"])
+
+        return redirect("room", room_id=room.id)
+
+    # Add participant
+    elif action == "add":
+        user_id = request.POST.get("user_id")
+
+        if not user_id:
+            return redirect("room", room_id=room.id)
+
+        user = User.objects.filter(
+            id=user_id,
+            is_active=True
+        ).first()
+
+        if user and not room.participants.filter(
+            id=user.id
+        ).exists():
+            room.participants.add(user)
+
+        return redirect("room", room_id=room.id)
+
+    # Remove participant
+    elif action == "remove":
+        user_id = request.POST.get("user_id")
+
+        if not user_id:
+            return redirect("room", room_id=room.id)
+
+        user = room.participants.filter(
+            id=user_id
+        ).first()
+
+        if user:
+            # Don't allow the room to become empty.
+            if room.participants.count() > 1:
+                room.participants.remove(user)
+
+            # If the current user removed themselves,
+            # return them to the dashboard.
+            if user.id == request.user.id:
+                return redirect("home")
+
+        return redirect("room", room_id=room.id)
 
     return redirect("room", room_id=room.id)

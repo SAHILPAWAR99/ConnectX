@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ConnectX | Chat Room {{ room.id }}</title>
+    <title>ConnectX | Chat Room</title>
 
     <style>
         * {
@@ -85,51 +85,7 @@
             white-space: nowrap;
         }
 
-        /* Presence */
-
-        .presence-list {
-            display: flex;
-            align-items: center;
-            gap: 12px;
-            flex-wrap: wrap;
-            justify-content: flex-end;
-        }
-
-        .presence-user {
-            display: flex;
-            align-items: center;
-            gap: 7px;
-            font-size: 11px;
-            color: #94a3b8;
-        }
-
-        .presence-dot {
-            width: 8px;
-            height: 8px;
-            min-width: 8px;
-            border-radius: 50%;
-            background: #64748b;
-        }
-
-        .presence-dot.online {
-            background: #22c55e;
-            box-shadow: 0 0 7px #22c55e;
-        }
-
-        .presence-label {
-            display: block;
-            font-size: 10px;
-            color: #94a3b8;
-            margin-top: 3px;
-        }
-
-        .online-count {
-            color: #94a3b8;
-            font-size: 11px;
-            white-space: nowrap;
-        }
-
-        /* Group information panel */
+        /* GROUP INFORMATION */
 
         .group-info {
             position: relative;
@@ -154,7 +110,7 @@
 
         .group-info summary:hover {
             border-color: #3b82f6;
-            color: #ffffff;
+            color: #fff;
         }
 
         .group-info-panel {
@@ -162,8 +118,8 @@
             z-index: 20;
             top: calc(100% + 10px);
             right: 0;
-            width: min(320px, calc(100vw - 30px));
-            max-height: 60vh;
+            width: min(350px, calc(100vw - 30px));
+            max-height: 75vh;
             overflow-y: auto;
             padding: 16px;
             background: #111827;
@@ -176,27 +132,134 @@
             color: #e5e7eb;
             font-size: 13px;
             font-weight: bold;
-            margin-bottom: 12px;
+            margin-bottom: 13px;
         }
 
         .presence-list {
             display: flex;
             flex-direction: column;
-            align-items: stretch;
             gap: 12px;
         }
 
         .presence-user {
+            display: flex;
+            align-items: center;
+            gap: 9px;
             font-size: 12px;
+            color: #cbd5e1;
+        }
+
+        .presence-dot {
+            width: 8px;
+            height: 8px;
+            min-width: 8px;
+            border-radius: 50%;
+            background: #64748b;
+        }
+
+        .presence-dot.online {
+            background: #22c55e;
+            box-shadow: 0 0 7px #22c55e;
+        }
+
+        .presence-label {
+            display: block;
+            font-size: 10px;
+            color: #94a3b8;
+            margin-top: 3px;
         }
 
         .online-count {
             display: block;
+            color: #94a3b8;
+            font-size: 11px;
             padding-top: 12px;
             border-top: 1px solid #263244;
         }
 
-        /* Messages */
+        /* GROUP MANAGEMENT */
+
+        .management-section {
+            border-top: 1px solid #263244;
+            margin-top: 17px;
+            padding-top: 16px;
+        }
+
+        .management-title {
+            font-size: 12px;
+            font-weight: bold;
+            color: #e5e7eb;
+            margin-bottom: 10px;
+        }
+
+        .management-form {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            margin-bottom: 17px;
+        }
+
+        .management-input,
+        .management-select {
+            width: 100%;
+            padding: 10px 11px;
+            background: #1e293b;
+            color: #e5e7eb;
+            border: 1px solid #334155;
+            border-radius: 8px;
+            outline: none;
+            font-size: 12px;
+        }
+
+        .management-input:focus,
+        .management-select:focus {
+            border-color: #3b82f6;
+        }
+
+        .management-select option {
+            background: #1e293b;
+            color: #e5e7eb;
+        }
+
+        .management-button {
+            padding: 10px;
+            border: none;
+            border-radius: 8px;
+            background: #2563eb;
+            color: white;
+            font-weight: bold;
+            font-size: 12px;
+            cursor: pointer;
+        }
+
+        .management-button:hover {
+            background: #1d4ed8;
+        }
+
+        .remove-button {
+            margin-left: auto;
+            padding: 5px 8px;
+            background: #3f1d28;
+            border: 1px solid #7f1d1d;
+            color: #fca5a5;
+            border-radius: 6px;
+            font-size: 10px;
+            cursor: pointer;
+        }
+
+        .remove-button:hover {
+            background: #7f1d1d;
+            color: white;
+        }
+
+        .management-note {
+            color: #64748b;
+            font-size: 10px;
+            line-height: 1.5;
+            margin-top: 7px;
+        }
+
+        /* MESSAGES */
 
         .messages-container {
             flex: 1;
@@ -329,7 +392,7 @@
             text-decoration: underline;
         }
 
-        /* Typing indicator */
+        /* TYPING INDICATOR */
 
         .typing-indicator {
             min-height: 30px;
@@ -376,7 +439,7 @@
             }
         }
 
-        /* Composer */
+        /* COMPOSER */
 
         .composer-area {
             padding: 18px 8%;
@@ -436,8 +499,6 @@
             margin-top: 10px;
             text-align: right;
         }
-
-        /* Mobile */
 
         @media (max-width: 650px) {
             .chat-header {
@@ -515,12 +576,17 @@
 
         </div>
 
+
         <details class="group-info">
+
             <summary>
                 Group info · {{ member_count }} members
             </summary>
 
             <div class="group-info-panel">
+
+                <!-- PARTICIPANTS -->
+
                 <div class="group-info-heading">
                     Participants ({{ member_count }})
                 </div>
@@ -538,8 +604,35 @@
                                 <span>
                                     {{ participant.username }}{% if participant.id == request.user.id %} (You){% endif %}
                                 </span>
-                                <small class="presence-label">Checking...</small>
+
+                                <small class="presence-label">
+                                    Checking...
+                                </small>
                             </div>
+
+                            <form method="POST"
+                                  action="{% url 'manage_group' room.id %}"
+                                  onsubmit="return confirm('Remove {{ participant.username }} from this group?');">
+
+                                {% csrf_token %}
+
+                                <input type="hidden"
+                                       name="action"
+                                       value="remove">
+
+                                <input type="hidden"
+                                       name="user_id"
+                                       value="{{ participant.id }}">
+
+                                <button type="submit" class="remove-button">
+                                    {% if participant.id == request.user.id %}
+                                        Leave
+                                    {% else %}
+                                        Remove
+                                    {% endif %}
+                                </button>
+
+                            </form>
 
                         </div>
 
@@ -550,13 +643,114 @@
                     </span>
 
                 </div>
+
+
+                <!-- RENAME GROUP -->
+
+                <div class="management-section">
+
+                    <div class="management-title">
+                        Rename group
+                    </div>
+
+                    <form method="POST"
+                          action="{% url 'manage_group' room.id %}"
+                          class="management-form">
+
+                        {% csrf_token %}
+
+                        <input type="hidden"
+                               name="action"
+                               value="rename">
+
+                        <input
+                            type="text"
+                            name="group_name"
+                            class="management-input"
+                            placeholder="Enter new group name"
+                            maxlength="100"
+                            required
+                        >
+
+                        <button type="submit" class="management-button">
+                            Save group name
+                        </button>
+
+                    </form>
+
+                </div>
+
+
+                <!-- ADD PARTICIPANT -->
+
+                <div class="management-section">
+
+                    <div class="management-title">
+                        Add participants
+                    </div>
+
+                    <form method="POST"
+                          action="{% url 'manage_group' room.id %}"
+                          class="management-form">
+
+                        {% csrf_token %}
+
+                        <input type="hidden"
+                               name="action"
+                               value="add">
+
+                        <select name="user_id"
+                                class="management-select"
+                                required>
+
+                            <option value="">
+                                Select a user
+                            </option>
+
+                            {% for user in available_users %}
+
+                                <option value="{{ user.id }}">
+                                    {{ user.username }}
+                                </option>
+
+                            {% empty %}
+
+                                <option value="" disabled>
+                                    No other users available
+                                </option>
+
+                            {% endfor %}
+
+                        </select>
+
+                        <button type="submit"
+                                class="management-button"
+                                {% if not available_users %}disabled{% endif %}>
+
+                            Add participant
+
+                        </button>
+
+                    </form>
+
+                    <p class="management-note">
+                        Everyone currently in the group can rename the group
+                        and manage its participants.
+                    </p>
+
+                </div>
+
             </div>
+
         </details>
+
 
         <div class="brand">ConnectX.</div>
 
     </header>
 
+
+    <!-- MESSAGES -->
 
     <main
         id="messages"
@@ -602,6 +796,8 @@
 
     <div id="typing-indicator" class="typing-indicator"></div>
 
+
+    <!-- MESSAGE INPUT -->
 
     <footer class="composer-area">
 
@@ -675,11 +871,7 @@
     let isTyping = false;
 
     const typingUsers = new Map();
-
-    // client_id -> pending message data
     const pendingMessages = new Map();
-
-    // client_id -> rendered message element
     const renderedMessages = new Map();
 
 
@@ -818,10 +1010,6 @@
                 pending ? "Sending..." : "Sent ✓";
 
             content.appendChild(messageStatus);
-
-            if (pending) {
-                messageStatus.dataset.status = "pending";
-            }
         }
 
         row.appendChild(avatar);
@@ -881,16 +1069,6 @@
         const clientId = data.client_id;
 
         if (clientId && renderedMessages.has(clientId)) {
-
-            const existing = renderedMessages.get(clientId);
-
-            const timestamp = existing.querySelector(".timestamp");
-
-            if (timestamp && data.timestamp) {
-                timestamp.textContent =
-                    formatTimestamp(data.timestamp);
-            }
-
             return;
         }
 
@@ -907,7 +1085,7 @@
 
 
     // ==========================================
-    // MESSAGE SENDING + ACKNOWLEDGEMENTS
+    // MESSAGE ACKNOWLEDGEMENTS
     // ==========================================
 
     function transmitMessage(clientId) {
@@ -930,8 +1108,6 @@
 
             return;
         }
-
-        pending.lastSentAt = Date.now();
 
         updateMessageStatus(clientId, "Sending...");
 
@@ -983,7 +1159,6 @@
         pendingMessages.delete(clientId);
 
         updateMessageStatus(clientId, "Sent ✓");
-
     }
 
 
@@ -1299,7 +1474,6 @@
 
             startHeartbeat();
 
-            // Retry messages that have not been acknowledged.
             pendingMessages.forEach(function(pending, clientId) {
 
                 transmitMessage(clientId);
@@ -1496,13 +1670,11 @@
 
         const pending = {
             message: message,
-            lastSentAt: null,
             timeout: null
         };
 
         pendingMessages.set(clientId, pending);
 
-        // Render immediately with a Sending status.
         createMessageElement(
             currentUser,
             message,
@@ -1539,11 +1711,9 @@
     window.addEventListener("load", scrollToLatest);
 
 
-    // Start WebSocket connection.
     connectWebSocket();
 
 
-    // Stop typing when leaving the page.
     window.addEventListener("beforeunload", function() {
 
         manuallyClosed = true;

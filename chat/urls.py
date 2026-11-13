@@ -1,16 +1,35 @@
-
 from django.urls import path
 from django.contrib.auth import views as auth_views
+
 from . import views
+
 
 urlpatterns = [
     path("", views.home, name="home"),
 
-    path("room/<int:room_id>/", views.room_view, name="room"),
+    path(
+        "room/<int:room_id>/",
+        views.room_view,
+        name="room"
+    ),
 
-    path("group/create/", views.create_group, name="create_group"),
+    path(
+        "group/create/",
+        views.create_group,
+        name="create_group"
+    ),
 
-    path("register/", views.register_view, name="register"),
+    path(
+        "group/<int:room_id>/manage/",
+        views.manage_group,
+        name="manage_group"
+    ),
+
+    path(
+        "register/",
+        views.register_view,
+        name="register"
+    ),
 
     path(
         "login/",
