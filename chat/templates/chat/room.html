@@ -252,6 +252,30 @@
             color: white;
         }
 
+        .role-label {
+            color: #93c5fd;
+            font-size: 10px;
+            font-weight: bold;
+            margin-left: auto;
+            white-space: nowrap;
+        }
+
+        .promote-button {
+            padding: 5px 8px;
+            background: #172554;
+            border: 1px solid #1d4ed8;
+            color: #bfdbfe;
+            border-radius: 6px;
+            font-size: 10px;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+
+        .promote-button:hover {
+            background: #1d4ed8;
+            color: white;
+        }
+
         .management-note {
             color: #64748b;
             font-size: 10px;
@@ -609,6 +633,29 @@
                                     Checking...
                                 </small>
                             </div>
+
+                            {% if participant.id in admin_ids %}
+                                <span class="role-label">Admin</span>
+                            {% elif is_admin %}
+                                <form method="POST"
+                                      action="{% url 'manage_group' room.id %}"
+                                      onsubmit="return confirm('Promote {{ participant.username }} to admin?');">
+
+                                    {% csrf_token %}
+
+                                    <input type="hidden"
+                                           name="action"
+                                           value="promote">
+
+                                    <input type="hidden"
+                                           name="user_id"
+                                           value="{{ participant.id }}">
+
+                                    <button type="submit" class="promote-button">
+                                        Make admin
+                                    </button>
+                                </form>
+                            {% endif %}
 
                             {% if is_admin or participant.id == request.user.id %}
                                 <form method="POST"
