@@ -610,29 +610,31 @@
                                 </small>
                             </div>
 
-                            <form method="POST"
-                                  action="{% url 'manage_group' room.id %}"
-                                  onsubmit="return confirm('Remove {{ participant.username }} from this group?');">
+                            {% if is_admin or participant.id == request.user.id %}
+                                <form method="POST"
+                                      action="{% url 'manage_group' room.id %}"
+                                      onsubmit="return confirm('{% if participant.id == request.user.id %}Leave{% else %}Remove {{ participant.username }}{% endif %} {% if participant.id == request.user.id %}this group?{% else %}from this group?{% endif %}');">
 
-                                {% csrf_token %}
+                                    {% csrf_token %}
 
-                                <input type="hidden"
-                                       name="action"
-                                       value="remove">
+                                    <input type="hidden"
+                                           name="action"
+                                           value="remove">
 
-                                <input type="hidden"
-                                       name="user_id"
-                                       value="{{ participant.id }}">
+                                    <input type="hidden"
+                                           name="user_id"
+                                           value="{{ participant.id }}">
 
-                                <button type="submit" class="remove-button">
-                                    {% if participant.id == request.user.id %}
-                                        Leave
-                                    {% else %}
-                                        Remove
-                                    {% endif %}
-                                </button>
+                                    <button type="submit" class="remove-button">
+                                        {% if participant.id == request.user.id %}
+                                            Leave
+                                        {% else %}
+                                            Remove
+                                        {% endif %}
+                                    </button>
 
-                            </form>
+                                </form>
+                            {% endif %}
 
                         </div>
 
@@ -644,6 +646,8 @@
 
                 </div>
 
+
+                {% if is_admin %}
 
                 <!-- RENAME GROUP -->
 
@@ -734,11 +738,12 @@
                     </form>
 
                     <p class="management-note">
-                        Everyone currently in the group can rename the group
-                        and manage its participants.
+                        Only group admins can rename the group or add participants.
                     </p>
 
                 </div>
+
+                {% endif %}
 
             </div>
 

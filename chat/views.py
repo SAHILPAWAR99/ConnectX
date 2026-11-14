@@ -1,7 +1,9 @@
+
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth import login, get_user_model
 from django.contrib.auth.decorators import login_required
 from django.views.decorators.http import require_POST
+from django.db import transaction
 
 from .forms import RegisterForm
 from .models import ChatRoom, Message
@@ -69,13 +71,19 @@ def room_view(request, room_id):
         "messages": messages,
         "participants": participants,
         "member_count": participants.count(),
-        "available_users": available_users
+        "available_users": available_users,
+        "is_admin": room.is_admin(request.user)
     })
 
+
+# ==========================================
+# CREATE GROUP
+# ==========================================
 
 @login_required
 @require_POST
 def create_group(request):
+
     group_name = request.POST.get(
         "group_name", ""
     ).strip()
@@ -101,17 +109,32 @@ def create_group(request):
     if selected_users.count() != len(selected_ids):
         return redirect("home")
 
-    room = ChatRoom.objects.create(name=group_name)
+    with transaction.atomic():
 
-    room.participants.add(request.user)
-    room.participants.add(*selected_users)
+        # Save the group creator
+        room = ChatRoom.objects.create(
+            name=group_name,
+            created_by=request.user
+        )
+
+        # Add participants
+        room.participants.add(request.user)
+        room.participants.add(*selected_users)
+
+        # Automatically make creator an admin
+        room.admins.add(request.user)
 
     return redirect("room", room_id=room.id)
 
 
+# ==========================================
+# MANAGE GROUP
+# ==========================================
+
 @login_required
 @require_POST
 def manage_group(request, room_id):
+
     room = get_object_or_404(
         ChatRoom,
         id=room_id,
@@ -120,8 +143,17 @@ def manage_group(request, room_id):
 
     action = request.POST.get("action")
 
-    # Rename group
+    is_admin = room.is_admin(request.user)
+
+    # ======================================
+    # RENAME GROUP - ADMIN ONLY
+    # ======================================
+
     if action == "rename":
+
+        if not is_admin:
+            return redirect("room", room_id=room.id)
+
         new_name = request.POST.get(
             "group_name", ""
         ).strip()
@@ -132,8 +164,15 @@ def manage_group(request, room_id):
 
         return redirect("room", room_id=room.id)
 
-    # Add participant
+    # ======================================
+    # ADD PARTICIPANT - ADMIN ONLY
+    # ======================================
+
     elif action == "add":
+
+        if not is_admin:
+            return redirect("room", room_id=room.id)
+
         user_id = request.POST.get("user_id")
 
         if not user_id:
@@ -147,12 +186,17 @@ def manage_group(request, room_id):
         if user and not room.participants.filter(
             id=user.id
         ).exists():
+
             room.participants.add(user)
 
         return redirect("room", room_id=room.id)
 
-    # Remove participant
+    # ======================================
+    # REMOVE PARTICIPANT
+    # ======================================
+
     elif action == "remove":
+
         user_id = request.POST.get("user_id")
 
         if not user_id:
@@ -162,15 +206,31 @@ def manage_group(request, room_id):
             id=user_id
         ).first()
 
-        if user:
-            # Don't allow the room to become empty.
-            if room.participants.count() > 1:
-                room.participants.remove(user)
+        if not user:
+            return redirect("room", room_id=room.id)
 
-            # If the current user removed themselves,
-            # return them to the dashboard.
-            if user.id == request.user.id:
-                return redirect("home")
+        # A member can leave the group themselves.
+        is_leaving = user.id == request.user.id
+
+        # Removing another member requires admin.
+        if not is_leaving and not is_admin:
+            return redirect("room", room_id=room.id)
+
+        # Prevent the group from becoming empty.
+        if room.participants.count() <= 1:
+            return redirect("room", room_id=room.id)
+
+        # Prevent the last admin from leaving or being removed.
+        if room.is_admin(user):
+            if room.admins.count() <= 1:
+                return redirect("room", room_id=room.id)
+
+        # Remove admin privileges and membership.
+        room.admins.remove(user)
+        room.participants.remove(user)
+
+        if is_leaving:
+            return redirect("home")
 
         return redirect("room", room_id=room.id)
 

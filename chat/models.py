@@ -40,9 +40,31 @@ class ChatRoom(models.Model):
         related_name="chat_rooms"
     )
 
+    # Original creator of the group
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="created_chat_rooms"
+    )
+
+    # Users who have admin privileges
+    admins = models.ManyToManyField(
+        settings.AUTH_USER_MODEL,
+        blank=True,
+        related_name="admin_chat_rooms"
+    )
+
     created_at = models.DateTimeField(
         auto_now_add=True
     )
+
+    def is_admin(self, user):
+        return self.admins.filter(pk=user.pk).exists()
+
+    def is_participant(self, user):
+        return self.participants.filter(pk=user.pk).exists()
 
     def __str__(self):
         return self.name or f"Chat Room {self.id}"
