@@ -790,6 +790,48 @@
 
                 </div>
 
+                {% if is_creator %}
+                <!-- TRANSFER GROUP OWNERSHIP -->
+                <div class="management-section">
+
+                    <div class="management-title">
+                        Transfer group ownership
+                    </div>
+
+                    <form method="POST"
+                          action="{% url 'manage_group' room.id %}"
+                          class="management-form"
+                          onsubmit="return confirm('Are you sure you want to transfer group ownership?');">
+
+                        {% csrf_token %}
+
+                        <input type="hidden"
+                               name="action"
+                               value="transfer_ownership">
+
+                        <select name="user_id"
+                                class="management-select"
+                                required>
+                            <option value="">Select an admin</option>
+                            {% for participant in participants %}
+                                {% if participant.id in admin_ids and participant.id != request.user.id %}
+                                    <option value="{{ participant.id }}">{{ participant.username }}</option>
+                                {% endif %}
+                            {% endfor %}
+                        </select>
+
+                        <button type="submit" class="management-button">
+                            Transfer ownership
+                        </button>
+                    </form>
+
+                    <p class="management-note">
+                        You can transfer ownership only to an existing group admin. You will remain an admin after the transfer.
+                    </p>
+
+                </div>
+                {% endif %}
+
                 {% endif %}
 
             </div>
