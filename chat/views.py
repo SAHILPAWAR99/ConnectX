@@ -5,7 +5,7 @@ from django.views.decorators.http import require_POST
 from django.db import transaction
 
 from .forms import RegisterForm
-from .models import ChatRoom, Message
+from .models import ChatRoom
 
 
 User = get_user_model()
@@ -22,9 +22,7 @@ def register_view(request):
     else:
         form = RegisterForm()
 
-    return render(request, "chat/register.html", {
-        "form": form
-    })
+    return render(request, "chat/register.html", {"form": form})
 
 
 @login_required
@@ -36,21 +34,21 @@ def home(request):
     available_users = User.objects.filter(
         is_active=True
     ).exclude(
-        id=request.user.id
+        pk=request.user.pk
     ).order_by("username")
 
     return render(request, "chat/home.html", {
         "rooms": rooms,
-        "available_users": available_users
+        "available_users": available_users,
     })
 
 
 @login_required
 def room_view(request, room_id):
     room = get_object_or_404(
-        ChatRoom,
-        id=room_id,
-        participants=request.user
+        ChatRoom.objects.prefetch_related("participants", "admins"),
+        pk=room_id,
+        participants=request.user,
     )
 
     messages = room.messages.select_related(
@@ -58,12 +56,12 @@ def room_view(request, room_id):
     ).order_by("timestamp")
 
     participants = room.participants.all()
-    admin_ids = list(room.admins.values_list("id", flat=True))
+    admin_ids = list(room.admins.values_list("pk", flat=True))
 
     available_users = User.objects.filter(
         is_active=True
     ).exclude(
-        id__in=participants.values_list("id", flat=True)
+        pk__in=participants.values_list("pk", flat=True)
     ).order_by("username")
 
     return render(request, "chat/room.html", {
@@ -73,7 +71,7 @@ def room_view(request, room_id):
         "member_count": participants.count(),
         "available_users": available_users,
         "is_admin": room.is_admin(request.user),
-        "is_creator": room.created_by_id == request.user.id,
+        "is_creator": room.created_by_id == request.user.pk,
         "admin_ids": admin_ids,
     })
 
@@ -81,179 +79,134 @@ def room_view(request, room_id):
 @login_required
 @require_POST
 def create_group(request):
-    group_name = request.POST.get(
-        "group_name", ""
-    ).strip()
-
+    group_name = request.POST.get("group_name", "").strip()
     selected_ids = request.POST.getlist("participants")
 
     if not group_name or len(group_name) > 100:
         return redirect("home")
 
-    if not selected_ids:
-        return redirect("home")
-
-    if len(selected_ids) != len(set(selected_ids)):
+    if not selected_ids or len(selected_ids) != len(set(selected_ids)):
         return redirect("home")
 
     selected_users = User.objects.filter(
-        id__in=selected_ids,
-        is_active=True
+        pk__in=selected_ids,
+        is_active=True,
     ).exclude(
-        id=request.user.id
+        pk=request.user.pk,
     )
 
+    # Reject the entire request if any submitted ID is invalid,
+    # inactive, duplicated, or refers to the current user.
     if selected_users.count() != len(selected_ids):
         return redirect("home")
 
     with transaction.atomic():
         room = ChatRoom.objects.create(
             name=group_name,
-            created_by=request.user
+            created_by=request.user,
         )
-
-        room.participants.add(request.user)
-        room.participants.add(*selected_users)
+        room.participants.add(request.user, *selected_users)
         room.admins.add(request.user)
 
-    return redirect("room", room_id=room.id)
+    return redirect("room", room_id=room.pk)
 
 
 @login_required
 @require_POST
 def manage_group(request, room_id):
-    room = get_object_or_404(
-        ChatRoom,
-        id=room_id,
-        participants=request.user
-    )
+    # Lock the room row while applying a management action. Membership is
+    # checked again on every request; hiding a button in HTML is not security.
+    with transaction.atomic():
+        room = get_object_or_404(
+            ChatRoom.objects.select_for_update(),
+            pk=room_id,
+            participants=request.user,
+        )
 
-    action = request.POST.get("action")
-    is_admin = room.is_admin(request.user)
+        action = request.POST.get("action", "")
+        is_admin = room.is_admin(request.user)
+        is_creator = room.created_by_id == request.user.pk
 
-    # Rename group: admins only
-    if action == "rename":
-        if not is_admin:
-            return redirect("room", room_id=room.id)
+        if action == "rename":
+            if not is_admin:
+                return redirect("room", room_id=room.pk)
 
-        new_name = request.POST.get(
-            "group_name", ""
-        ).strip()
+            new_name = request.POST.get("group_name", "").strip()
+            if new_name and len(new_name) <= 100:
+                room.name = new_name
+                room.save(update_fields=["name"])
 
-        if new_name and len(new_name) <= 100:
-            room.name = new_name
-            room.save(update_fields=["name"])
+        elif action == "add":
+            if not is_admin:
+                return redirect("room", room_id=room.pk)
 
-        return redirect("room", room_id=room.id)
+            user_id = request.POST.get("user_id", "")
+            user = User.objects.filter(
+                pk=user_id,
+                is_active=True,
+            ).first()
 
-    # Add participant: admins only
-    elif action == "add":
-        if not is_admin:
-            return redirect("room", room_id=room.id)
+            if user and not room.participants.filter(pk=user.pk).exists():
+                room.participants.add(user)
 
-        user_id = request.POST.get("user_id")
+        elif action == "promote":
+            if not is_admin:
+                return redirect("room", room_id=room.pk)
 
-        if not user_id:
-            return redirect("room", room_id=room.id)
+            user_id = request.POST.get("user_id", "")
+            target = room.participants.filter(pk=user_id).first()
 
-        user = User.objects.filter(
-            id=user_id,
-            is_active=True
-        ).first()
+            if target and not room.is_admin(target):
+                room.admins.add(target)
 
-        if user and not room.participants.filter(
-            id=user.id
-        ).exists():
-            room.participants.add(user)
+        elif action == "transfer_ownership":
+            # Only the current owner can transfer ownership, and only to
+            # someone who is already both a participant and an admin.
+            if not is_creator:
+                return redirect("room", room_id=room.pk)
 
-        return redirect("room", room_id=room.id)
+            user_id = request.POST.get("user_id", "")
+            new_owner = room.participants.filter(pk=user_id).first()
 
-    # Promote participant to admin: admins only
-    elif action == "promote":
-        if not is_admin:
-            return redirect("room", room_id=room.id)
+            if (
+                new_owner
+                and new_owner.pk != request.user.pk
+                and room.is_admin(new_owner)
+            ):
+                room.admins.add(request.user)
+                room.admins.add(new_owner)
+                room.created_by = new_owner
+                room.save(update_fields=["created_by"])
 
-        user_id = request.POST.get("user_id")
+        elif action == "remove":
+            user_id = request.POST.get("user_id", "")
+            target = room.participants.filter(pk=user_id).first()
 
-        if not user_id:
-            return redirect("room", room_id=room.id)
+            if not target:
+                return redirect("room", room_id=room.pk)
 
-        user = room.participants.filter(
-            id=user_id
-        ).first()
+            is_self_leave = target.pk == request.user.pk
 
-        if user and not room.is_admin(user):
-            room.admins.add(user)
+            # A group owner must transfer ownership before leaving.
+            if room.created_by_id == target.pk:
+                return redirect("room", room_id=room.pk)
 
-        return redirect("room", room_id=room.id)
+            # Members may leave themselves; removing another user is admin-only.
+            if not is_self_leave and not is_admin:
+                return redirect("room", room_id=room.pk)
 
-    # Transfer group ownership: current creator only, to an existing admin.
-    elif action == "transfer_ownership":
-        if room.created_by_id != request.user.id:
-            return redirect("room", room_id=room.id)
+            # Do not allow an empty room or a room without an administrator.
+            if room.participants.count() <= 1:
+                return redirect("room", room_id=room.pk)
 
-        user_id = request.POST.get("user_id")
+            if room.is_admin(target) and room.admins.count() <= 1:
+                return redirect("room", room_id=room.pk)
 
-        if not user_id:
-            return redirect("room", room_id=room.id)
+            room.admins.remove(target)
+            room.participants.remove(target)
 
-        new_owner = room.participants.filter(
-            id=user_id
-        ).first()
+            if is_self_leave:
+                return redirect("home")
 
-        if (
-            not new_owner
-            or new_owner.id == request.user.id
-            or not room.is_admin(new_owner)
-        ):
-            return redirect("room", room_id=room.id)
-
-        with transaction.atomic():
-            room.admins.add(request.user)
-            room.admins.add(new_owner)
-            room.created_by = new_owner
-            room.save(update_fields=["created_by"])
-
-        return redirect("room", room_id=room.id)
-
-    # Remove participant or leave group
-    elif action == "remove":
-        user_id = request.POST.get("user_id")
-
-        if not user_id:
-            return redirect("room", room_id=room.id)
-
-        user = room.participants.filter(
-            id=user_id
-        ).first()
-
-        if not user:
-            return redirect("room", room_id=room.id)
-
-        is_leaving = user.id == request.user.id
-
-        # The current owner cannot leave or be removed before transferring ownership.
-        if room.created_by_id == user.id:
-            return redirect("room", room_id=room.id)
-
-        # Removing another member requires admin.
-        if not is_leaving and not is_admin:
-            return redirect("room", room_id=room.id)
-
-        # Prevent the group from becoming empty.
-        if room.participants.count() <= 1:
-            return redirect("room", room_id=room.id)
-
-        # Prevent the last admin from leaving or being removed.
-        if room.is_admin(user) and room.admins.count() <= 1:
-            return redirect("room", room_id=room.id)
-
-        room.admins.remove(user)
-        room.participants.remove(user)
-
-        if is_leaving:
-            return redirect("home")
-
-        return redirect("room", room_id=room.id)
-
-    return redirect("room", room_id=room.id)
+        # Unknown actions are deliberately ignored.
+        return redirect("room", room_id=room.pk)
