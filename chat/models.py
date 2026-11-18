@@ -1,10 +1,44 @@
 
 import uuid
+from pathlib import PurePath
 
 from django.db import models
 from django.conf import settings
 from django.utils import timezone
+from django.core.validators import FileExtensionValidator
+from django.core.exceptions import ValidationError
 
+
+# ==========================================
+# ATTACHMENT SETTINGS
+# ==========================================
+
+MAX_ATTACHMENT_SIZE = 10 * 1024 * 1024  # 10 MB
+
+ALLOWED_ATTACHMENT_EXTENSIONS = [
+    "png",
+    "jpg",
+    "jpeg",
+    "gif",
+    "webp",
+    "pdf",
+    "txt",
+    "docx",
+    "xlsx",
+    "pptx",
+    "csv",
+    "zip",
+]
+
+
+def validate_attachment_size(file):
+    if file.size > MAX_ATTACHMENT_SIZE:
+        raise ValidationError("File size cannot exceed 10 MB.")
+
+
+# ==========================================
+# USER PROFILE
+# ==========================================
 
 class UserProfile(models.Model):
 
@@ -27,6 +61,10 @@ class UserProfile(models.Model):
     def __str__(self):
         return self.user.username
 
+
+# ==========================================
+# CHAT ROOM
+# ==========================================
 
 class ChatRoom(models.Model):
 
@@ -70,6 +108,10 @@ class ChatRoom(models.Model):
         return self.name or f"Chat Room {self.id}"
 
 
+# ==========================================
+# MESSAGE
+# ==========================================
+
 class Message(models.Model):
 
     room = models.ForeignKey(
@@ -83,7 +125,30 @@ class Message(models.Model):
         on_delete=models.CASCADE
     )
 
-    content = models.TextField()
+    content = models.TextField(blank=True)
+
+    # File or image attachment
+    attachment = models.FileField(
+        upload_to="chat_attachments/%Y/%m/",
+        blank=True,
+        null=True,
+        validators=[
+            FileExtensionValidator(
+                allowed_extensions=ALLOWED_ATTACHMENT_EXTENSIONS
+            ),
+            validate_attachment_size,
+        ],
+    )
+
+    attachment_name = models.CharField(
+        max_length=255,
+        blank=True
+    )
+
+    attachment_type = models.CharField(
+        max_length=100,
+        blank=True
+    )
 
     timestamp = models.DateTimeField(
         auto_now_add=True
@@ -99,8 +164,32 @@ class Message(models.Model):
         ordering = ["timestamp"]
 
     def __str__(self):
-        return f"{self.sender} : {self.content[:30]}"
+        preview = self.content[:30] if self.content else "Attachment"
+        return f"{self.sender} : {preview}"
 
+    @property
+    def has_attachment(self):
+        return bool(self.attachment)
+
+    @property
+    def is_image(self):
+        if not self.attachment_name:
+            return False
+
+        extension = PurePath(self.attachment_name).suffix.lower()
+
+        return extension in {
+            ".png",
+            ".jpg",
+            ".jpeg",
+            ".gif",
+            ".webp",
+        }
+
+
+# ==========================================
+# ONLINE PRESENCE
+# ==========================================
 
 class PresenceConnection(models.Model):
 

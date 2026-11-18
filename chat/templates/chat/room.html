@@ -387,6 +387,100 @@
             border-bottom-left-radius: 4px;
         }
 
+        /* ATTACHMENTS */
+
+        .attachment-image-link {
+            display: block;
+            margin-top: 8px;
+            max-width: 320px;
+        }
+
+        .attachment-image {
+            display: block;
+            max-width: 100%;
+            max-height: 280px;
+            border-radius: 10px;
+            border: 1px solid rgba(148, 163, 184, 0.25);
+            object-fit: contain;
+        }
+
+        .attachment-card {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-top: 8px;
+            padding: 11px 13px;
+            max-width: 300px;
+            color: #dbeafe;
+            background: rgba(15, 23, 42, 0.45);
+            border: 1px solid rgba(148, 163, 184, 0.35);
+            border-radius: 10px;
+            text-decoration: none;
+            overflow-wrap: anywhere;
+        }
+
+        .attachment-card:hover {
+            border-color: #60a5fa;
+        }
+
+        .attachment-icon {
+            font-size: 22px;
+            flex-shrink: 0;
+        }
+
+        .attachment-filename {
+            font-size: 12px;
+            font-weight: bold;
+        }
+
+        .attachment-hint {
+            display: block;
+            margin-top: 3px;
+            font-size: 10px;
+            opacity: 0.75;
+        }
+
+        .attachment-button {
+            flex-shrink: 0;
+            padding: 14px 15px;
+            background: #1e293b;
+            border: 1px solid #334155;
+            border-radius: 12px;
+            color: #bfdbfe;
+            cursor: pointer;
+            font-weight: bold;
+        }
+
+        .attachment-button:hover:not(:disabled) {
+            border-color: #3b82f6;
+            background: #172554;
+        }
+
+        .attachment-button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .selected-file,
+        .upload-status {
+            margin-top: 7px;
+            color: #94a3b8;
+            font-size: 11px;
+            overflow-wrap: anywhere;
+        }
+
+        .upload-status.error {
+            color: #f87171;
+        }
+
+        .upload-status.success {
+            color: #4ade80;
+        }
+
+        .hidden-file-input {
+            display: none;
+        }
+
         .timestamp {
             font-size: 10px;
             color: #64748b;
@@ -854,7 +948,8 @@
 
         {% for message in messages %}
 
-            <div class="message-row {% if message.sender_id == request.user.id %}sent{% else %}received{% endif %}">
+            <div class="message-row {% if message.sender_id == request.user.id %}sent{% else %}received{% endif %}"
+                 data-message-id="{{ message.id }}">
 
                 <div class="avatar">
                     {{ message.sender.username|first|upper }}
@@ -866,7 +961,33 @@
                         {{ message.sender.username }}
                     </span>
 
-                    <div class="message-bubble">{{ message.content }}</div>
+                    {% if message.content %}
+                        <div class="message-bubble">{{ message.content }}</div>
+                    {% endif %}
+
+                    {% if message.has_attachment %}
+                        {% if message.is_image %}
+                            <a class="attachment-image-link"
+                               href="{{ message.attachment.url }}"
+                               target="_blank"
+                               rel="noopener noreferrer">
+                                <img class="attachment-image"
+                                     src="{{ message.attachment.url }}"
+                                     alt="{{ message.attachment_name }}"
+                                     loading="lazy">
+                            </a>
+                        {% else %}
+                            <a class="attachment-card"
+                               href="{{ message.attachment.url }}"
+                               download="{{ message.attachment_name }}">
+                                <span class="attachment-icon">📎</span>
+                                <span>
+                                    <span class="attachment-filename">{{ message.attachment_name }}</span>
+                                    <small class="attachment-hint">Download file</small>
+                                </span>
+                            </a>
+                        {% endif %}
+                    {% endif %}
 
                     <small class="timestamp"
                            data-timestamp="{{ message.timestamp|date:'c' }}">
@@ -895,11 +1016,34 @@
 
     <footer class="composer-area">
 
-        <form id="chat-form" class="chat-form">
+        <form id="chat-form"
+              class="chat-form"
+              data-upload-url="{% url 'upload_attachment' room.id %}">
+
+            {% csrf_token %}
+
+            <input
+                type="file"
+                id="attachment-input"
+                name="attachment"
+                class="hidden-file-input"
+                accept=".png,.jpg,.jpeg,.gif,.webp,.pdf,.txt,.docx,.xlsx,.pptx,.csv,.zip"
+            >
+
+            <button
+                type="button"
+                id="attachment-button"
+                class="attachment-button"
+                title="Attach a file"
+                disabled
+            >
+                📎
+            </button>
 
             <input
                 type="text"
                 id="message-input"
+                name="message"
                 class="message-input"
                 placeholder="Write your message..."
                 autocomplete="off"
@@ -917,6 +1061,9 @@
             </button>
 
         </form>
+
+        <p id="selected-file" class="selected-file" aria-live="polite"></p>
+        <p id="upload-status" class="upload-status" aria-live="polite"></p>
 
         <p id="connection-status" class="connection-status">
             Connecting...
@@ -952,6 +1099,11 @@
     const sendButton = document.getElementById("send-button");
     const status = document.getElementById("connection-status");
     const typingIndicator = document.getElementById("typing-indicator");
+    const attachmentInput = document.getElementById("attachment-input");
+    const attachmentButton = document.getElementById("attachment-button");
+    const selectedFileLabel = document.getElementById("selected-file");
+    const uploadStatus = document.getElementById("upload-status");
+    const uploadURL = form.dataset.uploadUrl;
 
     const currentUser = messages.dataset.currentUser;
 
@@ -967,6 +1119,7 @@
     const typingUsers = new Map();
     const pendingMessages = new Map();
     const renderedMessages = new Map();
+    const renderedMessageIds = new Set();
 
 
     // ==========================================
@@ -1176,6 +1329,203 @@
 
         clearUserTyping(data.username);
     }
+
+
+    // ==========================================
+    // ATTACHMENT MESSAGE UI
+    // ==========================================
+
+    function createAttachmentMessageElement(data) {
+
+        const clientId = data.client_id || null;
+        const messageId = data.message_id || null;
+
+        if (clientId && renderedMessages.has(clientId)) {
+            return renderedMessages.get(clientId);
+        }
+
+        if (messageId && renderedMessageIds.has(String(messageId))) {
+            return null;
+        }
+
+        removeEmptyMessage();
+
+        const username = data.username || "Unknown";
+        const isSent = username === currentUser;
+
+        const row = document.createElement("div");
+        row.className = "message-row " + (isSent ? "sent" : "received");
+
+        if (clientId) row.dataset.clientId = clientId;
+        if (messageId) {
+            row.dataset.messageId = String(messageId);
+            renderedMessageIds.add(String(messageId));
+        }
+
+        const avatar = document.createElement("div");
+        avatar.className = "avatar";
+        avatar.textContent = username.charAt(0).toUpperCase();
+
+        const content = document.createElement("div");
+        content.className = "message-content";
+
+        const usernameElement = document.createElement("span");
+        usernameElement.className = "username";
+        usernameElement.textContent = username;
+        content.appendChild(usernameElement);
+
+        if (data.message) {
+            const bubble = document.createElement("div");
+            bubble.className = "message-bubble";
+            bubble.textContent = data.message;
+            content.appendChild(bubble);
+        }
+
+        if (data.attachment_url) {
+            if (data.is_image) {
+                const link = document.createElement("a");
+                link.className = "attachment-image-link";
+                link.href = data.attachment_url;
+                link.target = "_blank";
+                link.rel = "noopener noreferrer";
+
+                const image = document.createElement("img");
+                image.className = "attachment-image";
+                image.src = data.attachment_url;
+                image.alt = data.attachment_name || "Shared image";
+                image.loading = "lazy";
+
+                link.appendChild(image);
+                content.appendChild(link);
+            } else {
+                const link = document.createElement("a");
+                link.className = "attachment-card";
+                link.href = data.attachment_url;
+                link.download = data.attachment_name || "download";
+
+                const icon = document.createElement("span");
+                icon.className = "attachment-icon";
+                icon.textContent = "📎";
+
+                const details = document.createElement("span");
+                const filename = document.createElement("span");
+                filename.className = "attachment-filename";
+                filename.textContent = data.attachment_name || "Download attachment";
+
+                const hint = document.createElement("small");
+                hint.className = "attachment-hint";
+                hint.textContent = "Download file";
+
+                details.appendChild(filename);
+                details.appendChild(hint);
+                link.appendChild(icon);
+                link.appendChild(details);
+                content.appendChild(link);
+            }
+        }
+
+        const time = document.createElement("small");
+        time.className = "timestamp";
+        time.textContent = formatTimestamp(data.timestamp);
+        content.appendChild(time);
+
+        if (isSent && clientId) {
+            const messageStatus = document.createElement("small");
+            messageStatus.className = "message-status";
+            messageStatus.textContent = "Sent ✓";
+            content.appendChild(messageStatus);
+        }
+
+        row.appendChild(avatar);
+        row.appendChild(content);
+        messages.appendChild(row);
+
+        if (clientId) renderedMessages.set(clientId, row);
+
+        scrollToLatest();
+        return row;
+    }
+
+
+    function displayIncomingAttachment(data) {
+        createAttachmentMessageElement(data);
+        clearUserTyping(data.username);
+    }
+
+
+    function setUploadStatus(message, state = "") {
+        uploadStatus.textContent = message;
+        uploadStatus.className = "upload-status" + (state ? " " + state : "");
+    }
+
+
+    async function uploadAttachment() {
+
+        const selectedFile = attachmentInput.files[0];
+        if (!selectedFile) return;
+
+        if (selectedFile.size > 10 * 1024 * 1024) {
+            setUploadStatus("File size cannot exceed 10 MB.", "error");
+            return;
+        }
+
+        const formData = new FormData(form);
+        const originalButtonText = sendButton.textContent;
+
+        sendButton.disabled = true;
+        attachmentButton.disabled = true;
+        input.disabled = true;
+        sendButton.textContent = "Uploading...";
+        setUploadStatus("Uploading " + selectedFile.name + "...");
+
+        try {
+            const response = await fetch(uploadURL, {
+                method: "POST",
+                body: formData,
+                credentials: "same-origin",
+                headers: {
+                    "X-Requested-With": "XMLHttpRequest"
+                }
+            });
+
+            const data = await response.json();
+
+            if (!response.ok || !data.success) {
+                throw new Error(data.error || "Upload failed.");
+            }
+
+            // Render immediately for the sender. The WebSocket broadcast
+            // is deduplicated by client_id/message_id when it arrives.
+            createAttachmentMessageElement(data);
+
+            input.value = "";
+            attachmentInput.value = "";
+            selectedFileLabel.textContent = "";
+            setUploadStatus("Upload complete.", "success");
+
+        } catch (error) {
+            setUploadStatus(error.message || "Upload failed. Please try again.", "error");
+        } finally {
+            sendButton.textContent = originalButtonText;
+            attachmentButton.disabled = !chatSocket || chatSocket.readyState !== WebSocket.OPEN;
+            input.disabled = !chatSocket || chatSocket.readyState !== WebSocket.OPEN;
+            sendButton.disabled = !chatSocket || chatSocket.readyState !== WebSocket.OPEN;
+        }
+    }
+
+
+    attachmentButton.addEventListener("click", function() {
+        attachmentInput.click();
+    });
+
+
+    attachmentInput.addEventListener("change", function() {
+        const file = attachmentInput.files[0];
+        selectedFileLabel.textContent = file
+            ? "Selected: " + file.name + " (" + (file.size / 1024 / 1024).toFixed(2) + " MB)"
+            : "";
+        setUploadStatus("");
+    });
 
 
     // ==========================================
@@ -1565,6 +1915,7 @@
             input.disabled = false;
 
             sendButton.disabled = false;
+            attachmentButton.disabled = false;
 
             startHeartbeat();
 
@@ -1625,6 +1976,14 @@
             }
 
 
+            if (data.type === "chat.attachment") {
+
+                displayIncomingAttachment(data);
+
+                return;
+            }
+
+
             if (data.type === "message.ack") {
 
                 handleMessageAck(data);
@@ -1664,6 +2023,7 @@
             input.disabled = true;
 
             sendButton.disabled = true;
+            attachmentButton.disabled = true;
 
             pendingMessages.forEach(function(pending, clientId) {
 
@@ -1743,6 +2103,11 @@
 
         const message = input.value.trim();
 
+        if (attachmentInput.files.length > 0) {
+            uploadAttachment();
+            return;
+        }
+
         if (!message) return;
 
         if (
@@ -1788,6 +2153,13 @@
     // ==========================================
     // INITIALIZATION
     // ==========================================
+
+    document.querySelectorAll(".message-row[data-message-id]").forEach(
+        function(element) {
+            renderedMessageIds.add(element.dataset.messageId);
+        }
+    );
+
 
     document.querySelectorAll(".timestamp").forEach(
         function(element) {

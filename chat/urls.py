@@ -1,3 +1,4 @@
+
 from django.urls import path
 from django.contrib.auth import views as auth_views
 
@@ -11,6 +12,13 @@ urlpatterns = [
         "room/<int:room_id>/",
         views.room_view,
         name="room"
+    ),
+
+    # Day 11: File upload
+    path(
+        "room/<int:room_id>/upload/",
+        views.upload_attachment,
+        name="upload_attachment"
     ),
 
     path(

@@ -1,3 +1,4 @@
+
 import uuid
 from datetime import timedelta
 
@@ -25,7 +26,6 @@ class ChatConsumer(JsonWebsocketConsumer):
     # --------------------------------------------------
 
     def is_current_member(self):
-        """Return True only while this connection's user is an active member."""
         user = self.scope.get("user")
 
         if not user or not user.is_authenticated or not user.is_active:
@@ -37,7 +37,6 @@ class ChatConsumer(JsonWebsocketConsumer):
         ).exists()
 
     def reject_if_not_member(self):
-        """Close stale or unauthorized sockets and tell the caller to stop."""
         if not self.is_current_member():
             self.close(code=4403)
             return True
@@ -66,19 +65,19 @@ class ChatConsumer(JsonWebsocketConsumer):
 
         for connection in stale_connections:
             affected_users.add(connection.user_id)
-            affected_user_rooms.add(
-                (
-                    connection.user_id,
-                    connection.room_id,
-                    connection.user.username,
-                )
-            )
+
+            affected_user_rooms.add((
+                connection.user_id,
+                connection.room_id,
+                connection.user.username,
+            ))
 
         PresenceConnection.objects.filter(id__in=stale_ids).delete()
         now = timezone.now()
 
         # Notify rooms where a user has no remaining connection.
         for user_id, room_id, username in affected_user_rooms:
+
             still_in_room = PresenceConnection.objects.filter(
                 user_id=user_id,
                 room_id=room_id,
@@ -97,6 +96,7 @@ class ChatConsumer(JsonWebsocketConsumer):
 
         # Update global last_seen when the user has no active connections.
         for user_id in affected_users:
+
             still_connected = PresenceConnection.objects.filter(
                 user_id=user_id
             ).exists()
@@ -132,6 +132,7 @@ class ChatConsumer(JsonWebsocketConsumer):
 
         # Register this connection safely.
         with transaction.atomic():
+
             User = get_user_model()
             User.objects.select_for_update().get(pk=user.pk)
 
@@ -165,7 +166,8 @@ class ChatConsumer(JsonWebsocketConsumer):
 
         last_seen_data = {
             profile.user.username: (
-                profile.last_seen.isoformat() if profile.last_seen else None
+                profile.last_seen.isoformat()
+                if profile.last_seen else None
             )
             for profile in profiles
         }
@@ -176,13 +178,11 @@ class ChatConsumer(JsonWebsocketConsumer):
             ).values_list("user__username", flat=True).distinct()
         )
 
-        self.send_json(
-            {
-                "type": "presence.snapshot",
-                "online_users": online_users,
-                "last_seen": last_seen_data,
-            }
-        )
+        self.send_json({
+            "type": "presence.snapshot",
+            "online_users": online_users,
+            "last_seen": last_seen_data,
+        })
 
         if not already_connected:
             async_to_sync(self.channel_layer.group_send)(
@@ -200,6 +200,7 @@ class ChatConsumer(JsonWebsocketConsumer):
     # --------------------------------------------------
 
     def disconnect(self, close_code):
+
         if hasattr(self, "room_group_name"):
             async_to_sync(self.channel_layer.group_discard)(
                 self.room_group_name,
@@ -249,7 +250,7 @@ class ChatConsumer(JsonWebsocketConsumer):
     # --------------------------------------------------
 
     def receive_json(self, content, **kwargs):
-        # JSON must be an object, not a list, string, or number.
+
         if not isinstance(content, dict):
             self.send_json({
                 "type": "message.error",
@@ -257,7 +258,6 @@ class ChatConsumer(JsonWebsocketConsumer):
             })
             return
 
-        # Membership may have changed after the socket connected.
         if self.reject_if_not_member():
             return
 
@@ -265,6 +265,7 @@ class ChatConsumer(JsonWebsocketConsumer):
 
         # HEARTBEAT
         if event_type == "heartbeat":
+
             updated = PresenceConnection.objects.filter(
                 channel_name=self.channel_name,
                 user=self.scope["user"],
@@ -278,6 +279,7 @@ class ChatConsumer(JsonWebsocketConsumer):
 
         # TYPING
         if event_type == "typing":
+
             async_to_sync(self.channel_layer.group_send)(
                 self.room_group_name,
                 {
@@ -286,6 +288,7 @@ class ChatConsumer(JsonWebsocketConsumer):
                     "is_typing": bool(content.get("is_typing", False)),
                 },
             )
+
             return
 
         # MESSAGES
@@ -293,6 +296,7 @@ class ChatConsumer(JsonWebsocketConsumer):
             return
 
         raw_message = content.get("message", "")
+
         if not isinstance(raw_message, str):
             self.send_json({
                 "type": "message.error",
@@ -306,22 +310,29 @@ class ChatConsumer(JsonWebsocketConsumer):
         if not message or len(message) > 2000:
             self.send_json({
                 "type": "message.error",
-                "client_id": str(client_id) if client_id is not None else None,
+                "client_id": (
+                    str(client_id)
+                    if client_id is not None else None
+                ),
                 "error": "Message must contain between 1 and 2000 characters.",
             })
             return
 
         try:
             client_id = uuid.UUID(str(client_id))
+
         except (ValueError, TypeError, AttributeError):
             self.send_json({
                 "type": "message.error",
-                "client_id": str(client_id) if client_id is not None else None,
+                "client_id": (
+                    str(client_id)
+                    if client_id is not None else None
+                ),
                 "error": "Invalid message ID.",
             })
             return
 
-        # Re-check membership immediately before writing to the database.
+        # Re-check membership immediately before writing.
         if self.reject_if_not_member():
             return
 
@@ -371,6 +382,7 @@ class ChatConsumer(JsonWebsocketConsumer):
     # --------------------------------------------------
 
     def chat_message(self, event):
+
         if self.reject_if_not_member():
             return
 
@@ -388,6 +400,7 @@ class ChatConsumer(JsonWebsocketConsumer):
     # --------------------------------------------------
 
     def presence_update(self, event):
+
         if self.reject_if_not_member():
             return
 
@@ -403,6 +416,7 @@ class ChatConsumer(JsonWebsocketConsumer):
     # --------------------------------------------------
 
     def chat_typing(self, event):
+
         if self.reject_if_not_member():
             return
 
@@ -413,4 +427,26 @@ class ChatConsumer(JsonWebsocketConsumer):
             "type": "typing",
             "username": event["username"],
             "is_typing": event["is_typing"],
+        })
+
+    # --------------------------------------------------
+    # DAY 11 - ATTACHMENT BROADCAST
+    # --------------------------------------------------
+
+    def chat_attachment(self, event):
+
+        if self.reject_if_not_member():
+            return
+
+        self.send_json({
+            "type": "chat.attachment",
+            "message_id": event["message_id"],
+            "client_id": event["client_id"],
+            "username": event["username"],
+            "message": event["message"],
+            "timestamp": event["timestamp"],
+            "attachment_name": event["attachment_name"],
+            "attachment_type": event["attachment_type"],
+            "attachment_url": event["attachment_url"],
+            "is_image": event["is_image"],
         })
